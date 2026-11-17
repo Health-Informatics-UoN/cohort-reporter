@@ -1,0 +1,28 @@
+# Copy to config/site.yaml (git-ignored) and fill in for this site.
+site_id: example_site
+
+database:
+  dbms: postgresql
+  host: localhost
+  port: 5432
+  name: omop
+  user: omop
+  password_env: COHORTREPORTER_DB_PASSWORD   # name of the env var holding the password
+
+schemas:
+  cdm: cdm                    # read only
+  results: cohort_reporter    # written to: working cohort tables
+
+# Which cohort(s) to characterise. Any OMOP cohort table in this database works.
+cohort_source:
+  type: table
+  table: cohort_reporter.cr_cohort     # schema.table
+  cohort_ids: [1]
+  # cohort_names: [my_cohort]          # default: from <table>_set, else cohort_<id>
+  index_date: observation_period_end   # or cohort_start for cohorts with a meaningful entry date
+
+outputs:
+  min_cell_count: 10
+  egress_dir: /egress                  # where --zip puts the airlock zip
+
+# analysis_config: analysis.yaml       # optional override of inst/analysis.yaml

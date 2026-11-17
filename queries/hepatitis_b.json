@@ -1,0 +1,26 @@
+{
+  "task_id": "cohort-reporter-test",
+  "project": "project_id",
+  "owner": "user1",
+  "cohort": {
+    "groups": [
+      {
+        "rules": [
+          {
+            "varname": "OMOP",
+            "varcat": "Condition",
+            "type": "TEXT",
+            "oper": "=",
+            "value": "198683"
+          }
+        ],
+        "rules_oper": "AND"
+      }
+    ],
+    "groups_oper": "AND"
+  },
+  "collection": "collection_id",
+  "protocol_version": "v2",
+  "char_salt": "salt",
+  "uuid": ""
+}

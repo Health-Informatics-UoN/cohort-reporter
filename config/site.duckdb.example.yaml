@@ -1,0 +1,22 @@
+# Local development against a DuckDB file, e.g. Eunomia GiBleed:
+#   Sys.setenv(EUNOMIA_DATA_FOLDER = "~/.eunomia"); CDMConnector::eunomiaDir("GiBleed")
+# The test in tests/testthat/test-pipeline.R shows how to create main.test_cohort.
+site_id: eunomia
+
+database:
+  dbms: duckdb
+  path: /path/to/GiBleed.duckdb
+
+schemas:
+  cdm: main
+  results: results
+
+cohort_source:
+  type: table
+  table: main.test_cohort
+  cohort_ids: [1, 2]
+  cohort_names: [gi_bleed, sinusitis]
+  index_date: observation_period_end
+
+outputs:
+  min_cell_count: 5

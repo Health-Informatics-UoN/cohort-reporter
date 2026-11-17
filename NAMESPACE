@@ -1,0 +1,11 @@
+# Maintained by hand for now; switch to roxygen2 when the API settles.
+export(main)
+export(readConfig)
+export(runCharacterisation)
+export(readResults)
+export(characteristicsTable)
+export(writeReport)
+export(writePlots)
+export(buildDashboard)
+export(launchDashboard)
+importFrom(rlang, .data)
