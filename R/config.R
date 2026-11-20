@@ -58,7 +58,12 @@ readAnalysisConfig <- function(path = NULL) {
       windows = lapply(ls$windows, function(w) as.numeric(unlist(w))),
       event_tables = as.character(unlist(ls$event_tables)),
       episode_tables = as.character(unlist(ls$episode_tables)),
-      minimum_frequency = as.numeric(optOr(ls$minimum_frequency, 0.01))))
+      minimum_frequency = as.numeric(optOr(ls$minimum_frequency, 0.01))
+    ), 
+    incidence = list(
+      washout_days = as.integer(optOr(a$incidence$washout_days, 365L))
+    )
+  )
 }
 
 # DBI connection: PostgreSQL at sites, DuckDB for local development and tests

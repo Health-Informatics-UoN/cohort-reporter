@@ -29,3 +29,6 @@ large_scale:
   event_tables: [condition_occurrence, procedure_occurrence]
   episode_tables: [drug_exposure]
   minimum_frequency: 0.01
+
+incidence:
+  washout_days: 0
