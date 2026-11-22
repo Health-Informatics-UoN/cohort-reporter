@@ -30,9 +30,11 @@ runCli <- function(args) {
     cat(cliUsage())
     return(0L)
   }
-  handler <- switch(args[1],
+  handler <- switch(
+    args[1],
     "cube" = cmdCube,
-    stop("Unknown command '", args[1], "'\n\n", cliUsage(), call. = FALSE))
+    stop("Unknown command '", args[1], "'\n\n", cliUsage(), call. = FALSE)
+  )
   handler(opts)
   0L
 }

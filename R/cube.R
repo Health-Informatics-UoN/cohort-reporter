@@ -102,10 +102,12 @@ cubePeople <- function(cdm, target, ageGroups) {
 buildCubeCells <- function(people) {
   cells <- people |>
     dplyr::group_by(dplyr::across(dplyr::all_of(cubeDims))) |>
-    dplyr::summarise(n = dplyr::n_distinct(.data$subject_id),
-                     sum_age = sum(.data$age, na.rm = TRUE),
-                     sum_age_sq = sum(.data$age * .data$age, na.rm = TRUE),
-                     .groups = "drop") |>
+    dplyr::summarise(
+      n = dplyr::n_distinct(.data$subject_id),
+      sum_age = sum(.data$age, na.rm = TRUE),
+      sum_age_sq = sum(.data$age * .data$age, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
     dplyr::collect()
   # Postgres counts arrive as bit64::integer64; make them plain integers
   cells$n <- as.integer(cells$n)

@@ -71,15 +71,24 @@ jq --arg u "$UUID" '.uuid = $u' <<<"$QUERY" > "$WORK/query.json"
 # ---- run Bunny -------------------------------------------------------------------------------
 echo "== Bunny ($BUNNY_IMAGE) on $DB_USER@$DB_CONTAINER/$DB_NAME, schema $CDM_SCHEMA"
 docker run --rm --network "$NET" -v "$PWD/$WORK:/work" \
-  -e DATASOURCE_DB_HOST="$DB_CONTAINER" -e DATASOURCE_DB_PORT=5432 \
-  -e DATASOURCE_DB_USERNAME="$DB_USER" -e DATASOURCE_DB_PASSWORD="$DB_PASSWORD" \
-  -e DATASOURCE_DB_DATABASE="$DB_NAME" -e DATASOURCE_DB_SCHEMA="$CDM_SCHEMA" \
-  -e DATASOURCE_DB_DRIVERNAME=postgresql -e PERSIST_RESULTS_ENABLED=true \
-  -e CACHE_ENABLED=false -e OTEL_ENABLED=false -e PYTHONUNBUFFERED=1 \
-  -e TASK_API_BASE_URL=https://localhost -e TASK_API_USERNAME=unused \
-  -e TASK_API_PASSWORD=unused -e COLLECTION_ID=cohort-reporter \
+  -e DATASOURCE_DB_HOST="$DB_CONTAINER" \
+  -e DATASOURCE_DB_PORT=5432 \
+  -e DATASOURCE_DB_USERNAME="$DB_USER" \
+  -e DATASOURCE_DB_PASSWORD="$DB_PASSWORD" \
+  -e DATASOURCE_DB_DATABASE="$DB_NAME" \
+  -e DATASOURCE_DB_SCHEMA="$CDM_SCHEMA" \
+  -e DATASOURCE_DB_DRIVERNAME=postgresql \
+  -e PERSIST_RESULTS_ENABLED=true \
+  -e CACHE_ENABLED=false \
+  -e OTEL_ENABLED=false \
+  -e PYTHONUNBUFFERED=1 \
+  -e TASK_API_BASE_URL=https://localhost \
+  -e TASK_API_USERNAME=unused \
+  -e TASK_API_PASSWORD=unused \
+  -e COLLECTION_ID=cohort-reporter \
   --entrypoint bunny "$BUNNY_IMAGE" \
-  --body /work/query.json --output /work/bunny_result.json
+  --body /work/query.json \
+  --output /work/bunny_result.json
 
 # ---- report the cohort ------------------------------------------------------------------------
 ID="$(psql_q "SELECT cohort_definition_id FROM $CDM_SCHEMA.cohort_definition

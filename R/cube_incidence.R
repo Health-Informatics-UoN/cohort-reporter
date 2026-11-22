@@ -51,9 +51,12 @@ buildCubeIncidence <- function(cdm, target, cohortId, entryConceptIds, ageGroups
   atRisk <- op |>
     dplyr::left_join(firstEvent, by = "subject_id") |>
     dplyr::mutate(
-      risk_start = .data$op_start + !!washout,
-      risk_end = dplyr::if_else(!is.na(.data$entry_date) & .data$entry_date < .data$op_end,
-                                .data$entry_date, .data$op_end)) |>
+        risk_start = .data$op_start + !!washout,
+        risk_end = dplyr::if_else(
+            !is.na(.data$entry_date) & .data$entry_date < .data$op_end,
+            .data$entry_date, .data$op_end
+        )
+    ) |>
     dplyr::filter(.data$risk_start <= .data$risk_end) |>
     dplyr::select("subject_id", "risk_start", "risk_end") |>
     dplyr::compute(name = paste0(target, "_at_risk"), temporary = FALSE)

@@ -41,25 +41,35 @@ buildCubeConcepts <- function(cdm, people, cells, target, cubeDims, minFreq = 0.
 #' start to end. To add a domain, add another block to the list.
 #' @noRd
 cubeEvents <- function(cdm) {
-  # union_all() takes two tables only (a third is silently ignored), so fold over the list
-  Reduce(
-    dplyr::union_all, 
-    list(
-        cdm$condition_occurrence |>
-        dplyr::transmute(person_id = .data$person_id, domain = "condition",
-                        concept_id = .data$condition_concept_id,
-                        start_date = .data$condition_start_date,
-                        end_date = .data$condition_start_date),
-        cdm$procedure_occurrence |>
-        dplyr::transmute(person_id = .data$person_id, domain = "procedure",
-                        concept_id = .data$procedure_concept_id,
-                        start_date = .data$procedure_date, end_date = .data$procedure_date),
-        cdm$drug_exposure |>
-        dplyr::transmute(person_id = .data$person_id, domain = "drug",
-                        concept_id = .data$drug_concept_id,
-                        start_date = .data$drug_exposure_start_date,
-                        end_date = dplyr::coalesce(.data$drug_exposure_end_date,
-                                                    .data$drug_exposure_start_date)))
+    # union_all() takes two tables only (a third is silently ignored), so fold over the list
+    Reduce(
+        dplyr::union_all, 
+        list(
+            cdm$condition_occurrence |>
+                dplyr::transmute(
+                    person_id = .data$person_id, 
+                    domain = "condition",
+                    concept_id = .data$condition_concept_id,
+                    start_date = .data$condition_start_date,
+                    end_date = .data$condition_start_date
+                ),
+            cdm$procedure_occurrence |>
+                dplyr::transmute(
+                    person_id = .data$person_id, 
+                    domain = "procedure",
+                    concept_id = .data$procedure_concept_id,
+                    start_date = .data$procedure_date, 
+                    end_date = .data$procedure_date
+                ),
+            cdm$drug_exposure |>
+            dplyr::transmute(
+                person_id = .data$person_id, 
+                domain = "drug",
+                concept_id = .data$drug_concept_id,
+                start_date = .data$drug_exposure_start_date,
+                end_date = dplyr::coalesce(.data$drug_exposure_end_date, .data$drug_exposure_start_date)
+            )
+        )
     )
 }
 
