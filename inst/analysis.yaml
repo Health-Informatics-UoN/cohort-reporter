@@ -1,5 +1,4 @@
-# Analysis settings shared by every site. A site can override top-level keys with its own
-# file (analysis_config in the site config); keep them identical across sites so results stack.
+# Analysis settings shared by every site: keep them identical so results stack.
 
 age_groups:
   "0-17": [0, 17]
@@ -7,28 +6,9 @@ age_groups:
   "50-64": [50, 64]
   "65+": [65, 150]
 
-# Stratifications for counts and characteristics. Columns come from PatientProfiles (sex,
-# age_group) and the site hooks (ethnicity, imd_quintile).
-strata:
-  - [sex]
-  - [age_group]
-  - [ethnicity]
-  - [sex, age_group]
-
-# Added only when the site's IMD hook returns something other than "Unknown"
-imd_strata:
-  - [imd_quintile]
-  - [sex, imd_quintile]
-
 large_scale:
-  strata:
-    - [sex]
-  windows:                 # days relative to index; "-Inf" for all prior history
-    - [-365, 0]
-    - ["-Inf", 0]
-  event_tables: [condition_occurrence, procedure_occurrence]
-  episode_tables: [drug_exposure]
-  minimum_frequency: 0.01
+  minimum_frequency: 0.01   # keep concepts held by at least 1% of the cohort
 
 incidence:
-  washout_days: 0
+  washout_days: 0           # 0 for omop-lite (cases are recorded at birth); use 365 for real data
+  

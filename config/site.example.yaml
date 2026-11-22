@@ -10,19 +10,14 @@ database:
   password_env: COHORTREPORTER_DB_PASSWORD   # name of the env var holding the password
 
 schemas:
-  cdm: cdm                    # read only
-  results: cohort_reporter    # written to: working cohort tables
+  cdm: cdm                    # OMOP tables, read only
+  results: cohort_reporter    # working tables are written here
 
-# Which cohort(s) to characterise. Any OMOP cohort table in this database works.
+# An existing OMOP cohort table, e.g. the one Bunny writes to.
+# scripts/run-bunny-write-to-cohort.sh prints this block for you.
 cohort_source:
-  type: table
-  table: cohort_reporter.cr_cohort     # schema.table
+  table: cdm.cohort           # schema.table
   cohort_ids: [1]
-  # cohort_names: [my_cohort]          # default: from <table>_set, else cohort_<id>
-  index_date: observation_period_end   # or cohort_start for cohorts with a meaningful entry date
-
-outputs:
-  min_cell_count: 10
-  egress_dir: /egress                  # where --zip puts the airlock zip
-
-# analysis_config: analysis.yaml       # optional override of inst/analysis.yaml
+  # cohort_names: [my_cohort] # default: cohort_<id>
+  entry_concept_ids: [198683] # first record marks entry, for cube_incidence.csv (omit to skip it)
+  
