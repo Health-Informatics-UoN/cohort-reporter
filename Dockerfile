@@ -1,23 +1,21 @@
-# syntax=docker/dockerfile:1
-# R only: no Java/JDBC, no Python.
-#   docker build -t cohort-reporter .                          # site image (default): characterise, report
-#   docker build --target aggregate -t cohort-reporter:aggregate .   # + OmopViewer/shiny for the dashboard
-FROM rocker/r-ver:4.4.2 AS site
+#   docker build -t cohort-reporter .
+#   docker run --rm -v $PWD/config:/work/config -v $PWD/out:/work/out \
+#     -e COHORTREPORTER_DB_PASSWORD cohort-reporter cube --unsuppressed --config config/site.yaml
+FROM rocker/r-ver:4.4.2
 
+# libpq for RPostgres; ssl/curl/xml2 for common dependencies of the OMOPverse packages
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libpq-dev libssl-dev libcurl4-openssl-dev libxml2-dev \
-      libfontconfig1-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev \
-      libpng-dev libjpeg-dev libtiff5-dev zip \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/cohort-reporter
 COPY renv.lock renv.lock
-# Restore into the site library, using the image's binary repository (rocker points at P3M).
-# Dashboard-only and test packages are left for the aggregate target.
+# Restore into the site library from the image's binary repository (rocker points at P3M).
+# Development and test packages are not needed at run time.
 RUN Rscript -e 'install.packages("renv")' \
  && Rscript -e 'options(renv.config.repos.override = getOption("repos")); \
       renv::restore(lockfile = "renv.lock", library = .libPaths()[1], prompt = FALSE, \
-                    exclude = c("OmopViewer", "shiny", "duckdb", "testthat"))'
+                    exclude = c("duckdb", "testthat", "withr", "roxygen2"))'
 
 COPY DESCRIPTION NAMESPACE pkg/
 COPY R pkg/R
@@ -28,13 +26,3 @@ RUN R CMD INSTALL pkg \
 WORKDIR /work
 ENTRYPOINT ["cohort-reporter"]
 CMD ["--help"]
-
-# ---- aggregation side: adds the dashboard packages --------------------------------------------
-FROM site AS aggregate
-RUN Rscript -e 'options(renv.config.repos.override = getOption("repos")); \
-      renv::restore(lockfile = "/opt/cohort-reporter/renv.lock", library = .libPaths()[1], \
-                    packages = c("OmopViewer", "shiny"), prompt = FALSE)'
-EXPOSE 3838
-
-# ---- default target: the lean site image ----------------------------------------------------
-FROM site
