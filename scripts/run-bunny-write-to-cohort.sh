@@ -6,9 +6,9 @@
 # query's UUID in cohort_definition; this prints the new cohort_definition_id for the config.
 #
 # Usage (from the repo root):
-#   scripts/bunny-cohort.sh 198683          everyone with this condition concept id
-#   scripts/bunny-cohort.sh query.json      any Bunny availability query
-#   scripts/bunny-cohort.sh                 default: viral hepatitis B (198683)
+#   scripts/run-bunny-write-to-cohort.sh 198683          everyone with this condition concept id
+#   scripts/run-bunny-write-to-cohort.sh query.json      any Bunny availability query
+#   scripts/run-bunny-write-to-cohort.sh                 default: viral hepatitis B (198683)
 #
 # Env overrides:
 #   DB_CONTAINER  (db)                        database name, user and password are read from it
@@ -108,4 +108,10 @@ echo "== Cohort $ID: $N people (query $UUID)"
 echo "Bunny's published result: $(jq -c . "$WORK/bunny_result.json")"
 echo
 echo "In config/local.yaml:"
-echo "  cohort_source: {type: table, table: $CDM_SCHEMA.cohort, cohort_ids: [$ID]}"
+echo "cohort_source:"
+echo "  table: $CDM_SCHEMA.cohort"
+echo "  cohort_ids: [$ID]"
+if [[ -n "${NAME:-}" ]]; then
+  SLUG="$(tr '[:upper:]' '[:lower:]' <<<"$NAME" | tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//')"
+  echo "  cohort_names: [$SLUG]   # rename if you like"
+fi

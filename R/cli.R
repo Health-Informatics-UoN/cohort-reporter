@@ -51,7 +51,6 @@ Options:
   --cohort-table T    schema.table holding the cohort(s) (overrides cohort_source.table)
   --cohort-ids 1,2    cohort_definition_id(s) (overrides cohort_source.cohort_ids)
   --names a,b         cohort names (default: from <table>_set, else cohort_<id>)
-  --index WHICH       obs_end (default: end of latest observation period) or cohort_start
   --out DIR           output folder (default: out/<site_id>)
   --unsuppressed      required: confirms you want counts with no small-cell suppression
   -h, --help          show this help
@@ -100,13 +99,12 @@ cmdCube <- function(opts) {
   if (!isTRUE(opts$unsuppressed))
     stop("cube writes UNSUPPRESSED counts; rerun with --unsuppressed to confirm", call. = FALSE)
   cfg <- readConfig(cliConfigPath(opts))
-  source <- resolveCohortSource(cfg$cohort_source, opts, defaultSchema = cfg$schemas$results)
+  source <- resolveCohortSource(cfg, opts)
   outDir <- optOr(opts$out, file.path("out", optOr(cfg$site_id, "site")))
   dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
   outDir <- normalizePath(outDir)
 
   buildCube(cfg, source, outDir)
-  message("Next: upload ", file.path(outDir, "cube.csv"), " and ",
-          file.path(outDir, "cube_concepts.csv"), " to Superset")
+  message("Next: upload ", file.path(outDir, "cube.csv"), " to Superset")
   invisible(outDir)
 }

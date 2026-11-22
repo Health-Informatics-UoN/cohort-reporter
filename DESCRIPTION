@@ -1,43 +1,33 @@
 Package: CohortReporter
-Title: Characterise OMOP Cohorts and Visualise the Results
+Title: Aggregate Cubes of OMOP Cohorts for Dashboards
 Version: 0.1.0
 Authors@R:
-    person("Ben", "Partridge", email = "bemjamin.partridge1@nottingham.ac.uk", role = c("aut", "cre"))
-Description: Characterises one or more cohorts held in an OMOP CDM cohort table
-    with 'CohortCharacteristics', applies small-cell suppression and writes a
-    'summarised_result' CSV. Tables, plots and a 'shiny' dashboard are built
-    from that CSV alone, so results from several sites can be stacked and
-    viewed without a database connection.
+    person("Ben", "Partridge", email = "benjamin.partridge1@nottingham.ac.uk", role = c("aut", "cre"))
+Description: Builds additive aggregate tables ('cubes') for cohorts held in an
+    OMOP CDM cohort table, such as those written by 'Bunny' for Cohort
+    Discovery availability queries. Each row counts the people in one
+    combination of sex, age band and ethnicity, with sums from which means and
+    standard deviations can be rebuilt, so a dashboard tool such as 'Apache
+    Superset' can roll the counts up into any slice by summing rows. The
+    counting runs in the database through 'CDMConnector' and 'PatientProfiles'.
+    Output is not suppressed and is intended for proof-of-concept use.
 License: Apache License (>= 2)
 Encoding: UTF-8
 Depends:
-    R (>= 4.1)
+    R (>= 4.4.0)
 Imports:
     CDMConnector (>= 2.0.0),
-    CohortCharacteristics (>= 1.0.0),
     DBI,
     dplyr,
-    flextable,
-    ggplot2,
-    htmltools,
-    jsonlite,
     omopgenerics (>= 1.0.0),
     PatientProfiles (>= 1.3.0),
     rlang,
     RPostgres,
-    stats,
-    tools,
     utils,
     yaml
 Suggests:
     duckdb,
-    OmopViewer,
-    plotly,
-    shiny,
-    shinycssloaders,
-    shinyTree,
-    shinyWidgets,
-    sortable,
     testthat (>= 3.0.0),
     withr
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
