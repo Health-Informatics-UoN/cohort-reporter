@@ -6,9 +6,8 @@ test_that("options, values and positionals are parsed", {
 })
 
 test_that("boolean flags never swallow the next argument", {
-  o <- parseCliArgs(c("--launch", "a.csv", "--zip"))
-  expect_true(o$launch)
-  expect_true(o$zip)
+  o <- parseCliArgs(c("--unsuppressed", "a.csv"))
+  expect_true(o$unsuppressed)
   expect_equal(o$positional, "a.csv")
 })
 

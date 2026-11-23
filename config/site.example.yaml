@@ -19,5 +19,4 @@ cohort_source:
   table: cdm.cohort           # schema.table
   cohort_ids: [1]
   # cohort_names: [my_cohort] # default: cohort_<id>
-  entry_concept_ids: [198683] # first record marks entry, for cube_incidence.csv (omit to skip it)
   

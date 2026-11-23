@@ -42,9 +42,8 @@ runCli <- function(args) {
 cliUsage <- function() {
   "Usage: cohort-reporter cube [options]
 
-Counts people per cohort x sex x age band x ethnicity in the CDM database, for the Superset
-dashboard. Writes cube.csv (people, age sums) and cube_concepts.csv (concept counts per cell).
-UNSUPPRESSED: proof of concept only.
+Counts people per cohort x sex x age band x ethnicity in the CDM database. Writes cube.csv
+(people and age sums per cell). UNSUPPRESSED: proof of concept only.
 
 Options:
   --config PATH       site config (default: $COHORTREPORTER_CONFIG, else config/site.yaml)

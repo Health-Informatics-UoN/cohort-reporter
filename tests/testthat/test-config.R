@@ -1,33 +1,29 @@
-test_that("default analysis config is read with numeric windows", {
+test_that("analysis config gives the shipped age groups", {
   a <- readAnalysisConfig()
-  expect_equal(a$large_scale$windows[[2]], c(-Inf, 0))
-  expect_equal(a$age_groups[["65+"]], c(65, 150))
-  expect_equal(a$strata[[4]], c("sex", "age_group"))
+  expect_named(a, "age_groups")
+  expect_equal(names(a$age_groups), c("0-17", "18-49", "50-64", "65+"))
+  expect_equal(a$age_groups[["0-17"]], c(0, 17))
 })
 
-test_that("overrides replace top-level keys and merge large_scale one level down", {
+test_that("readConfig reads the password from the named env var", {
   path <- withr::local_tempfile(fileext = ".yaml")
-  yaml::write_yaml(list(strata = list("sex"),
-                        large_scale = list(windows = list(c(-30, 0)))), path)
-  a <- readAnalysisConfig(path)
-  expect_equal(a$strata, list("sex"))
-  expect_equal(a$large_scale$windows, list(c(-30, 0)))
-  expect_equal(a$large_scale$event_tables, c("condition_occurrence", "procedure_occurrence"))
+  yaml::write_yaml(list(database = list(password_env = "CR_TEST_PW"),
+                        schemas = list(cdm = "public", results = "cohort_reporter")), path)
+
+  withr::local_envvar(CR_TEST_PW = "")
+  expect_error(readConfig(path), "password env var not set")
+
+  withr::local_envvar(CR_TEST_PW = "secret")
+  cfg <- readConfig(path)
+  expect_equal(cfg$database$password, "secret")
+  expect_equal(cfg$database$dbms, "postgresql")
+  expect_equal(cfg$analysis$age_groups[["65+"]], c(65, 150))
 })
 
-test_that("cohort source resolves from config and CLI overrides", {
-  spec <- list(type = "table", table = "res.cohort", cohort_ids = c(1, 2))
-  s <- resolveCohortSource(spec, list(), defaultSchema = "results")
-  expect_equal(s$schema, "res")
-  expect_equal(s$cohort_ids, c(1L, 2L))
-  expect_equal(s$index, "observation_period_end")
-
-  s <- resolveCohortSource(spec, list(`cohort-table` = "other", `cohort-ids` = "5",
-                                      index = "cohort_start"), defaultSchema = "results")
-  expect_equal(c(s$schema, s$table), c("results", "other"))
-  expect_equal(s$cohort_ids, 5L)
-  expect_equal(s$index, "cohort_start")
-
-  expect_error(resolveCohortSource(list(type = "bunny"), list(), "results"), "not implemented")
-  expect_error(resolveCohortSource(spec, list(names = "a"), "results"), "1 cohort name")
+test_that("readConfig requires both schemas", {
+  path <- withr::local_tempfile(fileext = ".yaml")
+  yaml::write_yaml(list(database = list(password_env = "CR_TEST_PW"),
+                        schemas = list(cdm = "public")), path)
+  withr::local_envvar(CR_TEST_PW = "secret")
+  expect_error(readConfig(path), "schemas.cdm and schemas.results")
 })
