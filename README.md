@@ -1,12 +1,12 @@
 # Cohort Reporter
 
-A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, …) can slice the cube by sex, age band and ethnicity, with no further processing.
+A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, maybe D2E, …) can slice the cube by sex, age band and ethnicity, with no further processing.
 
-> **Proof of concept: the output is unsuppressed.** Small cells are not hidden, so the CSV can identify people. Run it on synthetic or local test data only, and never send the output through the airlock. `cube` refuses to run without `--unsuppressed`.
+> **Proof of concept: the output is unsuppressed.** Small cells are not hidden, so for finely-grained cube dimensions the CSV could potentially identify people. Whether this is acceptable to be egressed to a trusted central aggregator TRE is a design decision for CoFind. For the POC, the `cube` subcommand currently refuses to run without `--unsuppressed`.
 
 ## Overview
 
-![[cohortreporter_design 1.png]]
+![design_overview](docs/cohortreporter_design.png)
 
 ```
 Bunny query ──► public.cohort ──► cohort-reporter cube ──► out/<site>/cube.csv ──► BI tool
@@ -23,10 +23,14 @@ Bunny query ──► public.cohort ──► cohort-reporter cube ──► out
 
 CoFind needs cohort characterisations from many sites, without patient-level data leaving any of them. An additive cube fits that:
 
-- **It federates by addition.** Every measure is a count or a sum, so cubes from different sites can be stacked and summed centrally to give exact totals, means and SDs for the whole network, or for any slice of it, without re-running anything at the sites. That works because every site uses the same dimensions and bands (`inst/analysis.yaml`).
-- **Only aggregates leave the site.** The heavy work runs inside each site's database; what is exported is one small table of counts and sums per cell. That is the natural place to apply disclosure control, before release.
-- **It plugs into any BI tool.** The cube is a single flat table, and every chart is a `SUM` over its rows. Power BI, Superset, Tableau or plain SQL can read it directly, so there is no custom dashboard application to build or maintain.
-- **It runs at any OMOP site.** It reads the standard OMOP CDM and the cohort table Bunny already writes, so it reuses CoFind's existing cohort discovery queries.
+#### It federates by addition
+Every measure is a count or a sum, so cubes from different sites can be stacked and summed centrally to give exact totals, means and SDs for the whole network, or for any slice of it, without re-running anything at the sites. That works because every site uses the same dimensions and bands (`inst/analysis.yaml`).
+#### Only aggregates leave the site
+The heavy work runs inside each site's database; what is exported is one small table of counts and sums per cell. That is the natural place to apply disclosure control, before release.
+#### It plugs into any BI tool
+The cube is a single flat table, and every chart is a `SUM` over its rows. Power BI, Superset, Tableau or plain SQL can read it directly, so there is no custom dashboard application to build or maintain. 
+#### It runs at any OMOP site
+It reads the standard OMOP CDM and the cohort table Bunny already writes, so it reuses CoFind's existing cohort discovery queries.
 
 ## Quick start
 
