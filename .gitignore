@@ -1,18 +1,25 @@
 # Local settings and secrets
-config/*.yaml
-!config/*.example.yaml
 .env
+.env.*
+!.env.example
 
 # Generated output (includes unsuppressed counts)
 out/
 
-# renv: installed packages (renv/.gitignore covers these too)
-renv/library/
-renv/staging/
-renv/local/
+# Python: virtual environment, caches and build output
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
 
-# R and editor clutter
-.Rhistory
-.RData
-.Rproj.user/
+# Local DuckDB files (the tests use temporary ones)
+*.duckdb
+
+# Editor and OS clutter
 .DS_Store
+.idea/
+.vscode/
