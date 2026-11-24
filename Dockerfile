@@ -26,7 +26,11 @@ RUN uv sync --frozen --no-dev --no-editable
 
 # ---- run: just Python and the virtual environment, as a non-root user -----------------------
 FROM python:3.13-slim
-RUN useradd --create-home --uid 1000 reporter
+# pip (and the copy ensurepip keeps) is not needed at run time, and its bundled packages
+# (urllib3, msgpack, ...) carry CVEs of their own
+RUN pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.13/ensurepip \
+    && useradd --create-home --uid 1000 reporter
 COPY --from=build --chown=reporter:reporter /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
@@ -35,4 +39,3 @@ WORKDIR /work
 USER reporter
 ENTRYPOINT ["cohort-reporter"]
 CMD ["--help"]
-

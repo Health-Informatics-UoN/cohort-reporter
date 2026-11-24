@@ -3,7 +3,7 @@
 #
 # Runs Bunny (feat_cohorts branch, PERSIST_RESULTS_ENABLED=true) against the OMOP database in
 # the DB container. Bunny writes the matched people to <CDM_SCHEMA>.cohort, named by the
-# query's UUID in cohort_definition; this prints the new cohort_definition_id for the config.
+# query's UUID in cohort_definition; this prints the COHORTREPORTER_COHORT_* lines for .env.
 #
 # Usage (from the repo root):
 #   scripts/run-bunny-write-to-cohort.sh 198683          everyone with this condition concept id
@@ -107,11 +107,11 @@ echo "== Cohort $ID: $N people (query $UUID)"
 [[ "$NO_OP" == "0" ]] || echo "WARNING: $NO_OP of them have no observation period; cube will leave them out"
 echo "Bunny's published result: $(jq -c . "$WORK/bunny_result.json")"
 echo
-echo "In config/local.yaml:"
-echo "cohort_source:"
-echo "  table: $CDM_SCHEMA.cohort"
-echo "  cohort_ids: [$ID]"
+echo "In .env:"
+echo "COHORTREPORTER_COHORT_TABLE=$CDM_SCHEMA.cohort"
+echo "COHORTREPORTER_COHORT_ID=$ID"
 if [[ -n "${NAME:-}" ]]; then
-  SLUG="$(tr '[:upper:]' '[:lower:]' <<<"$NAME" | tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//')"
-  echo "  cohort_names: [$SLUG]   # rename if you like"
+  COHORT_NAME="$(tr '[:upper:]' '[:lower:]' <<<"$NAME" | tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//')"
+  echo "# rename if you like"
+  echo "COHORTREPORTER_COHORT_NAME=$COHORT_NAME"
 fi

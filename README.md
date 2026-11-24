@@ -220,3 +220,34 @@ Inside the container, `COHORTREPORTER_DB_HOST` must be the database's container 
     - `cube_incidence.csv`: new patients per year, and the incidence rate.
 - **Federation**: sites send base cells, and the central TRE stacks them and rolls them up.
 - **`bunny` cohort source**: find Bunny's persisted rows by query UUID.
+
+## Security
+
+The site image is built to be small, locked and unprivileged:
+
+- multi-stage build on `python:3.13-slim`; only Python and the virtual environment reach the final image;
+- dependencies installed exactly from `uv.lock` (`uv sync --frozen`); nothing is downloaded at run time;
+- runs as the non-root user `reporter`;
+- pip and `ensurepip` removed from the run stage (not needed at run time, and their bundled packages carry CVEs);
+- `.dockerignore` keeps `.env` (database password) and `out/` (unsuppressed counts) out of the build context.
+
+Scan the image with [Trivy](https://trivy.dev):
+
+```bash
+trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed cohort-reporter   # expected: no findings
+trivy image --scanners vuln --severity HIGH,CRITICAL cohort-reporter                    # includes unfixed
+```
+
+All Python packages in the image scan clean. The remaining HIGH findings are Debian base-image packages for which Debian has not yet released a fix (status `affected` / `fix_deferred`), so neither `apt-get upgrade` nor a newer tag removes them. They are accepted because none is reachable from what this container does: a non-root batch job that connects to Postgres and writes one CSV.
+
+|Packages|CVEs|Why not reachable here|
+|---|---|---|
+|util-linux family (`mount`, `login`, `libmount1`, `libblkid1`, …)|CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410|mount helpers, `nsenter` and cgroups are never run, and the container is not root|
+|`libncursesw6`, `libtinfo6`, `ncurses-*`|CVE-2025-69720|terminal library; unused by a batch job|
+|`openssl`, `libssl3t64`|CVE-2026-107494, CVE-2026-124709|QUIC denial of service; the tool makes no QUIC connections|
+|`libsqlite3-0`|CVE-2026-119373, CVE-2026-119374, CVE-2026-119379|SQLite FTS5 and session features; SQLite is not used|
+|`libsystemd0`, `libudev1`|CVE-2026-16742|`systemd-homed`; there is no systemd in the container|
+|`libacl1`|CVE-2026-54369|ACL symlink handling; not used|
+|`perl-base`|CVE-2026-9538|Perl `Archive::Tar`; not used|
+
+As of the Trivy scan of 24 November 2026 (Debian 13.8). Rebuild with `docker build --pull` regularly to pick up fixes as Debian releases them, and revisit this table then.
