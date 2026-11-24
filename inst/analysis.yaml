@@ -1,7 +1,0 @@
-# Analysis settings shared by every site: keep them identical so results stack.
-
-age_groups:
-  "0-17": [0, 17]
-  "18-49": [18, 49]
-  "50-64": [50, 64]
-  "65+": [65, 150]
