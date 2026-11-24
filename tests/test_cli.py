@@ -1,0 +1,53 @@
+import polars as pl
+import pytest
+
+from cohort_reporter import cli
+
+RUN = ["cube", "--unsuppressed", "--env-file", ""]  # settings from the test environment only
+
+
+@pytest.fixture(autouse=True)
+def people(omop):
+    omop.cohort(1, 1, 2)
+    omop.person(1, gender_concept_id=8532, year_of_birth=1990, race_source_value="white")
+    omop.person(2, gender_concept_id=8507, year_of_birth=1950, race_source_value="black")
+    omop.observation_period(1, "2000-01-01", "2010-12-31")
+    omop.observation_period(2, "2000-01-01", "2010-12-31")
+
+
+@pytest.fixture
+def run_env(settings, engine, tmp_path, monkeypatch):
+    """The CLI pointed at the DuckDB test database, writing to tmp_path."""
+    monkeypatch.setattr(cli, "create_db_engine", lambda settings: engine)
+    monkeypatch.setenv("COHORTREPORTER_OUT_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_requires_unsuppressed(settings):
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["cube"])
+    assert exit_.value.code == 2  # argparse usage error
+
+
+def test_cube_writes_csv(run_env, capsys):
+    assert cli.main(RUN) == 0
+    assert pl.read_csv(run_env / "cube.csv")["n"].sum() == 2
+    assert "2 cells, 2 people" in capsys.readouterr().out
+
+
+def test_environment_variable_overrides_for_one_run(run_env, monkeypatch):
+    monkeypatch.setenv("COHORTREPORTER_COHORT_NAME", "hepatitis_b")
+    cli.main(RUN)
+    assert pl.read_csv(run_env / "cube.csv")["cohort_name"].unique().to_list() == ["hepatitis_b"]
+
+
+def test_errors_are_one_line_with_status_1(run_env, monkeypatch, capsys):
+    monkeypatch.setenv("COHORTREPORTER_COHORT_ID", "99")
+    assert cli.main(RUN) == 1
+    assert capsys.readouterr().err.startswith("Error: No rows for cohort id 99")
+
+
+def test_invalid_settings_name_the_variable(run_env, monkeypatch, capsys):
+    monkeypatch.delenv("COHORTREPORTER_DB_NAME")
+    assert cli.main(RUN) == 1
+    assert "COHORTREPORTER_DB_NAME" in capsys.readouterr().err
