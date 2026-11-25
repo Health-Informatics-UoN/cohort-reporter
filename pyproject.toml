@@ -1,0 +1,44 @@
+[project]
+name = "cohort-reporter"
+version = "0.1.0"
+description = "Aggregate cubes of OMOP cohorts for dashboards: additive counts by sex, age band and ethnicity, computed in the database."
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Ben Partridge", email = "benjamin.partridge1@nottingham.ac.uk" }]
+requires-python = ">=3.13"
+dependencies = [
+    "sqlalchemy>=2.0",                  # SQL built in Python, run in the database (dbplyr's role)
+    "psycopg[binary]>=3.1",             # PostgreSQL driver (URL scheme postgresql+psycopg)
+    "polars>=1.0",                      # small in-memory steps after aggregation; CSV writing
+    "pydantic>=2.7",                    # BaseModel, SecretStr, validators (imported directly)
+    "pydantic-settings>=2.0",           # Settings from the environment / .env
+]
+
+[project.scripts]
+cohort-reporter = "cohort_reporter.cli:main"
+
+[dependency-groups]
+dev = [
+    "duckdb-engine>=0.13",              # SQLAlchemy dialect for DuckDB: local unit tests, no Postgres
+    "duckdb<2",                         # keep on 1.x until duckdb-engine is confirmed on DuckDB 2
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cohort_reporter"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]     # pycodestyle, pyflakes, import order, bugbear, pyupgrade

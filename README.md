@@ -1,6 +1,6 @@
 # Cohort Reporter
 
-A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, maybe D2E, …) can slice the cube by sex, age band and ethnicity, with no further processing.
+A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, …) can slice the cube by sex, age band and ethnicity, with no further processing.
 
 > **Proof of concept: the output is unsuppressed.** Small cells are not hidden, so for finely-grained cube dimensions the CSV could potentially identify people. Whether this is acceptable to be egressed to a trusted central aggregator TRE is a design decision for CoFind. For the POC, the `cube` subcommand currently refuses to run without `--unsuppressed`.
 
@@ -23,8 +23,8 @@ Bunny query ──► public.cohort ──► cohort-reporter cube ──► out
 
 CoFind needs cohort characterisations from many sites, without patient-level data leaving any of them. An additive cube fits that:
 
-#### It federates by addition
-Every measure is a count or a sum, so cubes from different sites can be stacked and summed centrally to give exact totals, means and SDs for the whole network, or for any slice of it, without re-running anything at the sites. That works because every site uses the same dimensions and bands (`inst/analysis.yaml`).
+#### It compares like with like across sites
+Every site produces the same cube: the same dimensions, the same bands and the same measures (`ANALYSIS` in `config.py`, fixed in code). Cubes from different sites can therefore be stacked in the central TRE and compared side by side on one dashboard, with site as one more dimension to slice by. Because every measure is a count or a sum, the same stacked cubes can also be added up for network-wide totals, means and SDs if that is ever needed.
 #### Only aggregates leave the site
 The heavy work runs inside each site's database; what is exported is one small table of counts and sums per cell. That is the natural place to apply disclosure control, before release.
 #### It plugs into any BI tool
@@ -36,14 +36,13 @@ It reads the standard OMOP CDM and the cohort table Bunny already writes, so it 
 
 Requirements:
 
-- R 4.4 or later, with [renv](https://rstudio.github.io/renv/);
+- Python 3.13 or later, with [uv](https://docs.astral.sh/uv/);
 - an OMOP CDM in PostgreSQL. For local work, use omop-lite, running as a Docker container named `db`;
 - Docker, `jq` and `uuidgen`, for the Bunny script.
 
 ```bash
-Rscript -e 'renv::restore()'
-cp config/site.example.yaml config/local.yaml      # then edit (see Configuration)
-echo 'COHORTREPORTER_DB_PASSWORD=password' > .env  # git-ignored
+uv sync                          # creates .venv from uv.lock
+cp .env.example .env             # then edit (see Configuration); git-ignored
 ```
 
 ### 1. Create a cohort with Bunny
@@ -84,30 +83,24 @@ The script:
 - builds Bunny's `feat_cohorts` image if it isn't present;
 - gives the query a fresh UUID;
 - runs Bunny with `PERSIST_RESULTS_ENABLED=true`, which writes the matched people to the CDM's `cohort` table;
-- prints the new cohort id and the `cohort_source` block to paste into `config/local.yaml`.
+- prints the new cohort id and the `COHORTREPORTER_COHORT_*` lines to paste into `.env`.
 
 ### 2. Run `cohort-reporter`
 
 ```bash
-export COHORTREPORTER_SRC=$PWD                   # run this checkout, not an installed copy
-export COHORTREPORTER_CONFIG=config/local.yaml
-set -a; source .env; set +a
-
-inst/bin/cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube.csv
+uv run cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube.csv
 ```
 
-The database does the heavy work. The `dplyr` code is lazy: it's turned into SQL and runs in Postgres, and only the small, already-aggregated result is brought into R. The source cohort table is only read; working tables go in the results schema.
+The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. The source cohort table is only read; working tables go in the results schema.
 
 |Option|Meaning|
 |---|---|
-|`--config PATH`|Site config. Default: `$COHORTREPORTER_CONFIG`, else `config/site.yaml`|
-|`--cohort-table T`|`schema.table`. Overrides `cohort_source.table`|
-|`--cohort-ids 1,2`|Cohort ids. Overrides `cohort_source.cohort_ids`|
-|`--names a,b`|Cohort names. Overrides `cohort_source.cohort_names`|
-|`--out DIR`|Output folder. Default: `out/<site_id>`|
+|`--env-file PATH`|Settings file. Default: `.env`|
 |`--unsuppressed`|Required: confirms that counts are not suppressed|
 
-Set `COHORTREPORTER_DEBUG=1` to see the full R error instead of a one-line message.
+Every other setting lives in `.env`. A `COHORTREPORTER_*` environment variable overrides the file for one run, e.g. `COHORTREPORTER_COHORT_ID=3 uv run cohort-reporter cube --unsuppressed`.
+
+Set `COHORTREPORTER_DEBUG=1` to see the full Python traceback instead of a one-line message.
 
 ### 3. Use the cube
 
@@ -178,52 +171,83 @@ Two consequences:
 
 ## Configuration
 
-- **Site config** (`config/site.example.yaml` → `config/site.yaml`, git-ignored): where the data is. It holds the database connection, `schemas.cdm` (read only), `schemas.results` (working tables), `site_id`, and the cohort source:
+- **Settings** (`.env.example` → `.env`, git-ignored): where the data is and which cohort to use. Every variable starts with `COHORTREPORTER_`:
     
-    ```yaml
-    cohort_source:
-      table: public.cohort      # an existing OMOP cohort table, e.g. Bunny's
-      cohort_ids: [1]
-      cohort_names: [hepatitis_b]   # optional; default cohort_<id>
+    ```bash
+    COHORTREPORTER_DB_HOST=localhost              # plus DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
+    COHORTREPORTER_CDM_SCHEMA=public              # OMOP tables, read only
+    COHORTREPORTER_RESULTS_SCHEMA=cohort_reporter # working tables
+    COHORTREPORTER_COHORT_TABLE=public.cohort     # an existing OMOP cohort table, e.g. Bunny's
+    COHORTREPORTER_COHORT_ID=1
+    COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id>
     ```
     
-    The database password is read from the environment variable named by `database.password_env`, never from the file.
-- **Analysis config** (`inst/analysis.yaml`): the `age_groups` bands, shared by every site so results stack. `readAnalysisConfig()` only passes on the keys it lists.
-- **Site hooks** (`R/site_hooks.R`): `addEthnicity()` maps the site's ethnicity source to the shared `ethnicity` column.
+    Settings are validated on load (`Settings` in `config.py`): a missing or misspelt variable is reported by name. In the real file keep comments on their own lines, as `docker --env-file` reads trailing comments as part of the value.
+- **Analysis** (`ANALYSIS` in `config.py`): the age bands, fixed in code and identical at every site so results stack. Nothing in `.env` can change them; changing them is a new version of the package.
+- **Site hooks** (`site_hooks.py`): `ethnicity_by_person()` returns each person's ethnicity from the site's own source; anyone it leaves out counts as `Unknown`.
 
 ## Development
 
 ```sh
-Rscript -e 'renv::restore()'
-Rscript -e 'devtools::test()'
-Rscript -e 'roxygen2::roxygenise()'          # regenerate NAMESPACE and man/
+uv sync
+uv run pytest                                # unit tests, against a temporary DuckDB: no Postgres needed
+uv run ruff check --fix . && uv run ruff format .
 ```
 
 Points to watch:
 
-- **Running your edits.** `COHORTREPORTER_SRC` must be **exported**, not just set. Otherwise the wrapper silently runs the installed package.
-- **Checking a change.** Run with `--out out/test`, then compare with the previous output: `diff <(sort out/local/cube.csv) <(sort out/test/cube.csv)`.
-- **Postgres counts** arrive in R as `bit64::integer64`. Convert them with `as.integer()` before `ifelse()` or `merge()`, which can otherwise turn them into 0s.
+- **Checking a change.** Write to a separate folder, then compare with the previous output: `COHORTREPORTER_OUT_DIR=out/test uv run cohort-reporter cube --unsuppressed`, then compare `out/local/cube.csv` and `out/test/cube.csv` by value (e.g. with polars), not as text.
+- **Test data.** `tests/conftest.py` builds a small OMOP database per test; `omop.person(...)`, `omop.cohort(...)` and `omop.observation_period(...)` add rows in one line each.
+- **Dependency pins.** `duckdb` is held below 2.0 for the tests; `uv.lock` records the exact versions that pass, so commit it.
 
 ## Container
 
 ```sh
 docker build -t cohort-reporter .
 docker run --rm --network <db network> \
-	-v $PWD/config:/work/config \
+	--env-file .env \
 	-v $PWD/out:/work/out \
-    -e COHORTREPORTER_DB_PASSWORD \
-    cohort-reporter cube --unsuppressed \
-    --config config/site.yaml
+    cohort-reporter cube --unsuppressed
 ```
 
-Inside the container, `database.host` must be the database's container name (e.g. `db`), not `localhost`.
+Inside the container, `COHORTREPORTER_DB_HOST` must be the database's container name (e.g. `db`), not `localhost`.
 
 ## Roadmap
 
 - **Disclosure control**: small-cell suppression (and secondary suppression or rounding) before any cube can leave a TRE. Or alternatively the `cube.csv` can leave unsuppressed to a trusted central aggregator TRE.
-- **More cubes** (in development on a separate branch):
+- **More cubes** (prototyped in R on a separate branch):
     - `cube_concepts.csv`: conditions, drugs and procedures per cell;
     - `cube_incidence.csv`: new patients per year, and the incidence rate.
 - **Federation**: sites send base cells, and the central TRE stacks them and rolls them up.
 - **`bunny` cohort source**: find Bunny's persisted rows by query UUID.
+
+## Security
+
+The site image is built to be small, locked and unprivileged:
+
+- multi-stage build on `python:3.13-slim`; only Python and the virtual environment reach the final image;
+- dependencies installed exactly from `uv.lock` (`uv sync --frozen`); nothing is downloaded at run time;
+- runs as the non-root user `reporter`;
+- pip and `ensurepip` removed from the run stage (not needed at run time, and their bundled packages carry CVEs);
+- `.dockerignore` keeps `.env` (database password) and `out/` (unsuppressed counts) out of the build context.
+
+Scan the image with [Trivy](https://trivy.dev):
+
+```bash
+trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed cohort-reporter   # expected: no findings
+trivy image --scanners vuln --severity HIGH,CRITICAL cohort-reporter                    # includes unfixed
+```
+
+All Python packages in the image scan clean. The remaining HIGH findings are Debian base-image packages for which Debian has not yet released a fix (status `affected` / `fix_deferred`), so neither `apt-get upgrade` nor a newer tag removes them. They are accepted because none is reachable from what this container does: a non-root batch job that connects to Postgres and writes one CSV.
+
+|Packages|CVEs|Why not reachable here|
+|---|---|---|
+|util-linux family (`mount`, `login`, `libmount1`, `libblkid1`, …)|CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410|mount helpers, `nsenter` and cgroups are never run, and the container is not root|
+|`libncursesw6`, `libtinfo6`, `ncurses-*`|CVE-2025-69720|terminal library; unused by a batch job|
+|`openssl`, `libssl3t64`|CVE-2026-107494, CVE-2026-124709|QUIC denial of service; the tool makes no QUIC connections|
+|`libsqlite3-0`|CVE-2026-119373, CVE-2026-119374, CVE-2026-119379|SQLite FTS5 and session features; SQLite is not used|
+|`libsystemd0`, `libudev1`|CVE-2026-16742|`systemd-homed`; there is no systemd in the container|
+|`libacl1`|CVE-2026-54369|ACL symlink handling; not used|
+|`perl-base`|CVE-2026-9538|Perl `Archive::Tar`; not used|
+
+As of the Trivy scan of 24 November 2026 (Debian 13.8). Rebuild with `docker build --pull` regularly to pick up fixes as Debian releases them, and revisit this table then.

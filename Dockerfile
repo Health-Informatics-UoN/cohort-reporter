@@ -1,28 +1,41 @@
+# syntax=docker/dockerfile:1
+# Site image: runs `cohort-reporter cube` against the site's OMOP database.
 #   docker build -t cohort-reporter .
-#   docker run --rm -v $PWD/config:/work/config -v $PWD/out:/work/out \
-#     -e COHORTREPORTER_DB_PASSWORD cohort-reporter cube --unsuppressed --config config/site.yaml
-FROM rocker/r-ver:4.4.2
+#   docker run --rm --network <db network> --env-file .env -v $PWD/out:/work/out \
+#     cohort-reporter cube --unsuppressed
 
-# libpq for RPostgres; ssl/curl/xml2 for common dependencies of the OMOPverse packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      libpq-dev libssl-dev libcurl4-openssl-dev libxml2-dev \
-    && rm -rf /var/lib/apt/lists/*
+# Pin to the uv version you develop with (`uv --version`)
+ARG UV_VERSION=latest
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-WORKDIR /opt/cohort-reporter
-COPY renv.lock renv.lock
-# Restore into the site library from the image's binary repository (rocker points at P3M).
-# Development and test packages are not needed at run time.
-RUN Rscript -e 'install.packages("renv")' \
- && Rscript -e 'options(renv.config.repos.override = getOption("repos")); \
-      renv::restore(lockfile = "renv.lock", library = .libPaths()[1], prompt = FALSE, \
-                    exclude = c("duckdb", "testthat", "withr", "roxygen2"))'
+# ---- build: install the locked dependencies and the package into a virtual environment -------
+FROM python:3.13-slim AS build
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
 
-COPY DESCRIPTION NAMESPACE pkg/
-COPY R pkg/R
-COPY inst pkg/inst
-RUN R CMD INSTALL pkg \
- && install -m 0755 pkg/inst/bin/cohort-reporter /usr/local/bin/cohort-reporter
+WORKDIR /app
+# Dependencies first, so this layer is cached until uv.lock changes
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+# Then the package itself, installed (not linked) so the source isn't needed at run time
+COPY README.md ./
+COPY src ./src
+RUN uv sync --frozen --no-dev --no-editable
+
+# ---- run: just Python and the virtual environment, as a non-root user -----------------------
+FROM python:3.13-slim
+# pip (and the copy ensurepip keeps) is not needed at run time, and its bundled packages
+# (urllib3, msgpack, ...) carry CVEs of their own
+RUN pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.13/ensurepip \
+    && useradd --create-home --uid 1000 reporter
+COPY --from=build --chown=reporter:reporter /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
 
 WORKDIR /work
+USER reporter
 ENTRYPOINT ["cohort-reporter"]
 CMD ["--help"]

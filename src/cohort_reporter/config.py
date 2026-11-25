@@ -1,0 +1,116 @@
+"""Configuration: the site and cohort settings (from the environment), and the fixed analysis.
+
+Settings: every variable starts with COHORTREPORTER_. Real environment variables take priority
+over .env, and arguments passed to load_settings() (e.g. from the command line) over both.
+
+ANALYSIS: fixed in code and identical at every site, so cubes from different sites can be added
+together. It is a plain BaseModel, so nothing in the environment can change it; changing it is
+a new version of the package.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL, Engine, create_engine
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="COHORTREPORTER_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="forbid",  # a misspelt COHORTREPORTER_ variable is an error, not silently ignored
+        frozen=True,
+    )
+
+    # Site
+    site_id: str = "site"
+    db_host: str = "localhost"
+    db_port: int = 5432
+    db_name: str
+    db_user: str
+    db_password: SecretStr  # shown as ********** in logs and errors
+    cdm_schema: str         # OMOP tables, read only
+    results_schema: str     # working tables are written here
+
+    # Cohort: one per run
+    cohort_table: str               # "schema.table", or "table" in the results schema
+    cohort_id: int
+    cohort_name: str | None = None  # default: cohort_<id>
+
+    # Output
+    out_dir: Path | None = None     # default: out/<site_id>
+
+    @field_validator("cohort_table")
+    @classmethod
+    def _table_format(cls, v: str) -> str:
+        if not 1 <= len(v.split(".")) <= 2:
+            raise ValueError("must be 'table' or 'schema.table'")
+        return v
+
+    @property
+    def name(self) -> str:
+        return self.cohort_name or f"cohort_{self.cohort_id}"
+
+    @property
+    def output_dir(self) -> Path:
+        return (self.out_dir or Path("out") / self.site_id).resolve()
+
+    @property
+    def cohort_schema_table(self) -> tuple[str, str]:
+        """The cohort table as (schema, table)."""
+        parts = self.cohort_table.split(".")
+        return (parts[0], parts[1]) if len(parts) == 2 else (self.results_schema, parts[0])
+
+
+def load_settings(env_file: str | None = ".env", **overrides: object) -> Settings:
+    """Load and validate the settings. Overrides that are None (not given) are dropped.
+    Raises pydantic.ValidationError listing every problem."""
+    given = {k: v for k, v in overrides.items() if v is not None}
+    return Settings(_env_file=env_file, **given)
+
+
+def create_db_engine(settings: Settings) -> Engine:
+    """A SQLAlchemy engine for the site's PostgreSQL database. URL.create escapes special
+    characters in the password."""
+    url = URL.create(
+        "postgresql+psycopg",
+        username=settings.db_user,
+        password=settings.db_password.get_secret_value(),
+        host=settings.db_host,
+        port=settings.db_port,
+        database=settings.db_name,
+    )
+    return create_engine(url)
+
+
+class Analysis(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", validate_default=True)
+
+    # label -> (lower, upper), inclusive
+    age_groups: dict[str, tuple[int, int]] = {
+        "0-17": (0, 17),
+        "18-49": (18, 49),
+        "50-64": (50, 64),
+        "65+": (65, 150),
+    }
+
+    @field_validator("age_groups")
+    @classmethod
+    def _bands_ordered_and_disjoint(
+        cls, v: dict[str, tuple[int, int]]
+    ) -> dict[str, tuple[int, int]]:
+        bands = sorted(v.items(), key=lambda kv: kv[1][0])
+        for label, (lo, hi) in bands:
+            if lo > hi:
+                raise ValueError(f"age band {label!r}: lower bound above upper bound")
+        for (a, (_, a_hi)), (b, (b_lo, _)) in zip(bands, bands[1:]):
+            if b_lo <= a_hi:
+                raise ValueError(f"age bands {a!r} and {b!r} overlap")
+        return v
+
+
+ANALYSIS = Analysis()
