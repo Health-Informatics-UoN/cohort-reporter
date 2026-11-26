@@ -31,14 +31,15 @@ def test_requires_unsuppressed(settings):
 
 def test_cube_writes_csv(run_env, capsys):
     assert cli.main(RUN) == 0
-    assert pl.read_csv(run_env / "cube.csv")["n"].sum() == 2
+    assert pl.read_csv(run_env / "cube_demographics.csv")["n"].sum() == 2
     assert "2 cells, 2 people" in capsys.readouterr().out
 
 
 def test_environment_variable_overrides_for_one_run(run_env, monkeypatch):
     monkeypatch.setenv("COHORTREPORTER_COHORT_NAME", "hepatitis_b")
     cli.main(RUN)
-    assert pl.read_csv(run_env / "cube.csv")["cohort_name"].unique().to_list() == ["hepatitis_b"]
+    csv = pl.read_csv(run_env / "cube_demographics.csv")
+    assert csv["cohort_name"].unique().to_list() == ["hepatitis_b"]
 
 
 def test_errors_are_one_line_with_status_1(run_env, monkeypatch, capsys):
@@ -51,3 +52,4 @@ def test_invalid_settings_name_the_variable(run_env, monkeypatch, capsys):
     monkeypatch.delenv("COHORTREPORTER_DB_NAME")
     assert cli.main(RUN) == 1
     assert "COHORTREPORTER_DB_NAME" in capsys.readouterr().err
+    

@@ -1,19 +1,13 @@
-"""Build cube.csv: one row per sex x age band x ethnicity cell of the cohort.
+"""The cohort's people and cells, shared by every cube.
 
-Each row holds n (people), sum_age and sum_age_sq, so any roll-up is a SUM over rows and the
-mean and SD of age can be rebuilt for any slice. Everything up to the cells runs in the
-database; only the cells (a few dozen rows) are loaded into Python.
-
-UNSUPPRESSED: proof of concept only. Small cells are not hidden.
+A cell is one sex x age band x ethnicity combination. people_query gives one row per cohort
+member with their cell and index date; cells_query gives each cell's n, sum_age and sum_age_sq.
+Both are lazy queries: nothing runs until a cube executes them.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import polars as pl
 from sqlalchemy import (
-    Engine,
     Integer,
     Select,
     Subquery,
@@ -31,7 +25,6 @@ from cohort_reporter.config import ANALYSIS, Settings
 from cohort_reporter.site_hooks import UNKNOWN, ethnicity_by_person
 
 CUBE_DIMS = ["sex", "age_group", "ethnicity"]
-CUBE_COLUMNS = ["cohort_name", *CUBE_DIMS, "n", "sum_age", "sum_age_sq"]
 
 MALE, FEMALE = 8507, 8532  # OMOP gender concepts
 NONE = "None"              # sex or age band not recorded (PatientProfiles' label)
@@ -106,31 +99,4 @@ def cells_query(people: Subquery) -> Select:
         func.sum(people.c.age).label("sum_age"),
         func.sum(people.c.age * people.c.age).label("sum_age_sq"),
     ).group_by(*dims)
-
-
-def build_cube(
-    engine: Engine, settings: Settings, working_cohort_table: Table, out_dir: str | Path
-) -> pl.DataFrame:
-    """Build the cube from the prepared working cohort table and write <out_dir>/cube.csv."""
-    query = cells_query(people_query(working_cohort_table, settings))
-
-    with engine.connect() as conn:
-        rows = conn.execute(query).all()  # the cells: the only rows that leave the database
-
-    cells = (
-        pl.DataFrame(
-            rows,
-            schema={"sex": pl.String, "age_group": pl.String, "ethnicity": pl.String,
-                    "n": pl.Int64, "sum_age": pl.Int64, "sum_age_sq": pl.Int64},
-            orient="row",
-        )
-        .with_columns(cohort_name=pl.lit(settings.name))
-        .select(CUBE_COLUMNS)
-        .sort(CUBE_DIMS)
-    )
-
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cells.write_csv(out_dir / "cube.csv", quote_style="non_numeric")  # quoting as R's write.csv
-    return cells
     

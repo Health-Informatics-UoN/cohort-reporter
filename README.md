@@ -9,12 +9,12 @@ A site-side tool that turns a cohort held in an OMOP CDM cohort table into a sma
 ![design_overview](docs/cohortreporter_design.png)
 
 ```
-Bunny query ──► public.cohort ──► cohort-reporter cube ──► out/<site>/cube.csv ──► BI tool
- (who's in)      (OMOP database)    (count & aggregate)      (the cube)             (dashboard)
+Bunny query ──► public.cohort ──► cohort-reporter cube ──► out/<site>/cube_*.csv ──► BI tool
+ (who's in)      (OMOP database)    (count & aggregate)      (the cubes)              (dashboard)
 ```
 
 - **Bunny** (upstream) decides who is in the cohort and writes them to the CDM's `cohort` table.
-- **`cohort-reporter`** counts that cohort by sex, age band and ethnicity, and writes `cube.csv`.
+- **`cohort-reporter`** counts that cohort by sex, age band and ethnicity, and writes `cube_demographics.csv`, plus `cube_concepts.csv` with its common conditions, drugs and procedures per cell.
 - **A BI tool** (downstream) draws the charts.
 
 `cohort-reporter` neither defines cohorts nor draws charts.
@@ -88,7 +88,7 @@ The script:
 ### 2. Run `cohort-reporter`
 
 ```bash
-uv run cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube.csv
+uv run cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube_demographics.csv, cube_concepts.csv
 ```
 
 The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. The source cohort table is only read; working tables go in the results schema.
@@ -104,11 +104,11 @@ Set `COHORTREPORTER_DEBUG=1` to see the full Python traceback instead of a one-l
 
 ### 3. Use the cube
 
-Load `cube.csv` into any BI tool or database. Every figure is a `SUM` over rows. 
+Load `cube_demographics.csv` and `cube_concepts.csv` into any BI tool or database. Every figure is a `SUM` over rows. 
 
 ## Output: the cube
 
-An excerpt of `cube.csv` for the hepatitis B cohort. 
+An excerpt of `cube_demographics.csv` for the hepatitis B cohort. 
 
 |cohort_name|sex|age_group|ethnicity|n|sum_age|sum_age_sq|
 |---|---|---|---|---|---|---|
@@ -136,13 +136,13 @@ Databases serve two kinds of work:
 - **OLTP** (online transaction processing) handles many small reads and writes of individual records: book an appointment, update a prescription.
 - **OLAP** (online analytical processing) handles few, large, read-only questions that summarise many records: _how many patients, by sex and age band?_ OLAP organises data so these summaries are cheap and consistent. The usual way to picture that organisation is a **cube**.
 
-![cube.csv as a cube](docs/cube_dimensions.png)
+![cube_demographics.csv as a cube](docs/cube_dimensions.png)
 
 The parts of a cube:
 
 - **Dimensions** are the axes you slice by: sex, age band and ethnicity.
 - **Measures** are the numbers at each point: `n`, `sum_age` and `sum_age_sq`.
-- A **cell** is one combination of dimension values (_Female × 18–49 × White_). It holds the measures for exactly the people in that combination. Each row of `cube.csv` is one cell.
+- A **cell** is one combination of dimension values (_Female × 18–49 × White_). It holds the measures for exactly the people in that combination. Each row of `cube_demographics.csv` is one cell.
 
 The standard operations on a cube are:
 
@@ -153,7 +153,7 @@ The standard operations on a cube are:
 |**Roll up**|Collapse a dimension: all ethnicities together|
 |**Drill down**|Go back to the finer detail|
 
-Each one is a `GROUP BY` over some of the dimensions, with the measures summed. **ROLAP** (relational OLAP) keeps the finest-grained cells as ordinary table rows and computes roll-ups on request. That is what a BI tool does when it draws a chart from `cube.csv`.
+Each one is a `GROUP BY` over some of the dimensions, with the measures summed. **ROLAP** (relational OLAP) keeps the finest-grained cells as ordinary table rows and computes roll-ups on request. That is what a BI tool does when it draws a chart from `cube_demographics.csv`.
 
 This only works if every measure **adds up** across cells. Counts do; means and SDs do not. So the cube stores sums, and statistics for any slice are worked out _after_ summing:
 
@@ -196,7 +196,7 @@ uv run ruff check --fix . && uv run ruff format .
 
 Points to watch:
 
-- **Checking a change.** Write to a separate folder, then compare with the previous output: `COHORTREPORTER_OUT_DIR=out/test uv run cohort-reporter cube --unsuppressed`, then compare `out/local/cube.csv` and `out/test/cube.csv` by value (e.g. with polars), not as text.
+- **Checking a change.** Write to a separate folder, then compare with the previous output: `COHORTREPORTER_OUT_DIR=out/test uv run cohort-reporter cube --unsuppressed`, then compare `out/local/cube_demographics.csv` and `out/test/cube_demographics.csv` by value (e.g. with polars), not as text.
 - **Test data.** `tests/conftest.py` builds a small OMOP database per test; `omop.person(...)`, `omop.cohort(...)` and `omop.observation_period(...)` add rows in one line each.
 - **Dependency pins.** `duckdb` is held below 2.0 for the tests; `uv.lock` records the exact versions that pass, so commit it.
 
@@ -214,10 +214,8 @@ Inside the container, `COHORTREPORTER_DB_HOST` must be the database's container 
 
 ## Roadmap
 
-- **Disclosure control**: small-cell suppression (and secondary suppression or rounding) before any cube can leave a TRE. Or alternatively the `cube.csv` can leave unsuppressed to a trusted central aggregator TRE.
-- **More cubes** (prototyped in R on a separate branch):
-    - `cube_concepts.csv`: conditions, drugs and procedures per cell;
-    - `cube_incidence.csv`: new patients per year, and the incidence rate.
+- **Disclosure control**: small-cell suppression (and secondary suppression or rounding) before any cube can leave a TRE. Or alternatively the cubes can leave unsuppressed to a trusted central aggregator TRE.
+- **More cubes**: `cube_incidence.csv`, new patients per year and the incidence rate (prototyped in R on a separate branch).
 - **Federation**: sites send base cells, and the central TRE stacks them and rolls them up.
 - **`bunny` cohort source**: find Bunny's persisted rows by query UUID.
 
@@ -238,7 +236,7 @@ trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed cohort-rep
 trivy image --scanners vuln --severity HIGH,CRITICAL cohort-reporter                    # includes unfixed
 ```
 
-All Python packages in the image scan clean. The remaining HIGH findings are Debian base-image packages for which Debian has not yet released a fix (status `affected` / `fix_deferred`), so neither `apt-get upgrade` nor a newer tag removes them. They are accepted because none is reachable from what this container does: a non-root batch job that connects to Postgres and writes one CSV.
+All Python packages in the image scan clean. The remaining HIGH findings are Debian base-image packages for which Debian has not yet released a fix (status `affected` / `fix_deferred`), so neither `apt-get upgrade` nor a newer tag removes them. They are accepted because none is reachable from what this container does: a non-root batch job that connects to Postgres and writes CSVs.
 
 |Packages|CVEs|Why not reachable here|
 |---|---|---|
