@@ -54,6 +54,29 @@ CONCEPT = Table(
     schema="cdm",
 )
 
+CONDITION_OCCURRENCE = Table(
+    "condition_occurrence", _metadata,
+    Column("person_id", BigInteger),
+    Column("condition_concept_id", Integer),
+    Column("condition_start_date", Date),
+    schema="cdm",
+)
+PROCEDURE_OCCURRENCE = Table(
+    "procedure_occurrence", _metadata,
+    Column("person_id", BigInteger),
+    Column("procedure_concept_id", Integer),
+    Column("procedure_date", Date),
+    schema="cdm",
+)
+DRUG_EXPOSURE = Table(
+    "drug_exposure", _metadata,
+    Column("person_id", BigInteger),
+    Column("drug_concept_id", Integer),
+    Column("drug_exposure_start_date", Date),
+    Column("drug_exposure_end_date", Date),
+    schema="cdm",
+)
+
 BUNNY_RUN_DATE = date(2026, 11, 23)  # Bunny writes the date the query ran as cohort_start_date
 
 
@@ -93,6 +116,23 @@ class Omop:
     def concept(self, concept_id: int, concept_name: str | None) -> None:
         with self.engine.begin() as conn:
             conn.execute(insert(CONCEPT), [{"concept_id": concept_id, "concept_name": concept_name}])
+
+    def condition(self, person_id: int, concept_id: int, on: str) -> None:
+        self._insert(CONDITION_OCCURRENCE, person_id=person_id, condition_concept_id=concept_id,
+                     condition_start_date=date.fromisoformat(on))
+
+    def procedure(self, person_id: int, concept_id: int, on: str) -> None:
+        self._insert(PROCEDURE_OCCURRENCE, person_id=person_id, procedure_concept_id=concept_id,
+                     procedure_date=date.fromisoformat(on))
+
+    def drug(self, person_id: int, concept_id: int, start: str, end: str | None = None) -> None:
+        self._insert(DRUG_EXPOSURE, person_id=person_id, drug_concept_id=concept_id,
+                     drug_exposure_start_date=date.fromisoformat(start),
+                     drug_exposure_end_date=date.fromisoformat(end) if end else None)
+
+    def _insert(self, table: Table, **row) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(insert(table), [row])
 
     def observation_period(self, person_id: int, start: str, end: str) -> None:
         row = {"person_id": person_id,

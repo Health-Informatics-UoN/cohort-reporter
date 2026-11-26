@@ -1,6 +1,7 @@
 import polars as pl
 import pytest
 
+from cohort_reporter.cohort_source import prepare_cohort_table
 from cohort_reporter.cube import CUBE_COLUMNS, build_cube
 
 MALE, FEMALE = 8507, 8532
@@ -23,7 +24,7 @@ def people(omop):
 
 
 def cells(engine, settings, tmp_path) -> dict[tuple, tuple]:
-    cube = build_cube(engine, settings, tmp_path)
+    cube = build_cube(engine, settings, prepare_cohort_table(engine, settings), tmp_path)
     return {
         (r["sex"], r["age_group"], r["ethnicity"]): (r["n"], r["sum_age"], r["sum_age_sq"])
         for r in cube.iter_rows(named=True)
@@ -39,11 +40,11 @@ def test_cells_and_sums(engine, settings, tmp_path):
 
 
 def test_every_cohort_member_counted_once(engine, settings, tmp_path):
-    assert build_cube(engine, settings, tmp_path)["n"].sum() == 4
+    assert build_cube(engine, settings, prepare_cohort_table(engine, settings), tmp_path)["n"].sum() == 4
 
 
 def test_csv_written_with_cohort_name(engine, settings, tmp_path):
-    build_cube(engine, settings, tmp_path)
+    build_cube(engine, settings, prepare_cohort_table(engine, settings), tmp_path)
     csv = pl.read_csv(tmp_path / "cube.csv")
     assert csv.columns == CUBE_COLUMNS
     assert csv["cohort_name"].unique().to_list() == ["cohort_1"]

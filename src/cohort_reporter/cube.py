@@ -27,7 +27,6 @@ from sqlalchemy import (
     table,
 )
 
-from cohort_reporter.cohort_source import prepare_cohort_table
 from cohort_reporter.config import ANALYSIS, Settings
 from cohort_reporter.site_hooks import UNKNOWN, ethnicity_by_person
 
@@ -39,7 +38,8 @@ NONE = "None"              # sex or age band not recorded (PatientProfiles' labe
 
 
 def people_query(working_cohort_table: Table, settings: Settings) -> Subquery:
-    """One row per cohort member: subject_id, sex, age at the index date, age_group, ethnicity.
+    """One row per cohort member: subject_id, index_date, sex, age at the index date, age_group,
+    ethnicity.
 
     Age is in completed years at cohort_start_date (the index date). A missing month or day of
     birth is taken as 1, as PatientProfiles does.
@@ -76,6 +76,7 @@ def people_query(working_cohort_table: Table, settings: Settings) -> Subquery:
     with_age = (
         select(
             cohort.c.subject_id,
+            index_date.label("index_date"),
             sex.label("sex"),
             age.label("age"),
             func.coalesce(ethnicity.c.ethnicity, UNKNOWN).label("ethnicity"),
@@ -107,9 +108,10 @@ def cells_query(people: Subquery) -> Select:
     ).group_by(*dims)
 
 
-def build_cube(engine: Engine, settings: Settings, out_dir: str | Path) -> pl.DataFrame:
-    """Build the cube for the configured cohort and write <out_dir>/cube.csv."""
-    working_cohort_table = prepare_cohort_table(engine, settings)
+def build_cube(
+    engine: Engine, settings: Settings, working_cohort_table: Table, out_dir: str | Path
+) -> pl.DataFrame:
+    """Build the cube from the prepared working cohort table and write <out_dir>/cube.csv."""
     query = cells_query(people_query(working_cohort_table, settings))
 
     with engine.connect() as conn:
@@ -131,3 +133,4 @@ def build_cube(engine: Engine, settings: Settings, out_dir: str | Path) -> pl.Da
     out_dir.mkdir(parents=True, exist_ok=True)
     cells.write_csv(out_dir / "cube.csv", quote_style="non_numeric")  # quoting as R's write.csv
     return cells
+    
