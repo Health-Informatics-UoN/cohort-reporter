@@ -1,0 +1,107 @@
+# Builds the site image, smoke-tests it and scans it with Trivy.
+# Runs on every PR and push to main, and weekly so new base-image CVEs with fixes fail a run.
+name: Check Container Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The one place uv's version is set for CI
+  UV_VERSION: "0.12.0"
+  # Same tag as the README, so its `trivy image` commands run unchanged
+  IMAGE: cohort-reporter
+
+jobs:
+  build-smoke-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Fails the check if the Dockerfile or uv.lock is broken (`uv sync --frozen`)
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true # into the runner's Docker, for the steps below
+          push: false
+          tags: ${{ env.IMAGE }}
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+          pull: true # always resolve the newest python:3.13-slim
+          # Weekly run rebuilds from scratch, so it scans what a fresh build would ship
+          no-cache: ${{ github.event_name == 'schedule' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+
+          echo "::group::CLI starts"
+          docker run --rm "$IMAGE" --help
+          docker run --rm "$IMAGE" cube --help
+          echo "::endgroup::"
+
+          echo "::group::Runs as reporter"
+          user=$(docker run --rm --entrypoint id "$IMAGE" -un)
+          test "$user" = reporter || { echo "::error::runs as '$user', expected 'reporter'"; exit 1; }
+          echo "::endgroup::"
+
+          echo "::group::No pip"
+          docker run --rm --entrypoint sh "$IMAGE" -c '
+            if command -v pip pip3 >/dev/null; then echo "pip on PATH"; exit 1; fi
+            if python -m pip --version >/dev/null 2>&1; then echo "python -m pip works"; exit 1; fi
+            if python -c "import ensurepip" 2>/dev/null; then echo "ensurepip present"; exit 1; fi
+          ' || { echo "::error::pip is present in the image"; exit 1; }
+          echo "::endgroup::"
+
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@<SHA> # vX.Y.Z
+        with:
+          version: vX.Y.Z # pin the Trivy CLI too
+          cache: true
+
+      # Full report, including unfixed CVEs, to check against the README's accepted-CVE table.
+      # Never fails the job.
+      - name: Trivy report (includes unfixed)
+        run: |
+          trivy image --scanners vuln --severity HIGH,CRITICAL "$IMAGE" | tee trivy-report.txt
+          {
+            echo '### Trivy: HIGH/CRITICAL, including unfixed'
+            echo '```'
+            cat trivy-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@<SHA> # vX.Y.Z
+        with:
+          name: trivy-report
+          path: trivy-report.txt
+          if-no-files-found: ignore
+
+      # The gate: any HIGH/CRITICAL CVE with a fix available fails the check
+      - name: Trivy gate (fixable only)
+        run: |
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 "$IMAGE"
