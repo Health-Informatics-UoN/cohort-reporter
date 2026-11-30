@@ -10,9 +10,10 @@ a new version of the package.
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, Engine, create_engine
 
@@ -98,6 +99,11 @@ class Analysis(BaseModel):
         "65+": (65, 150),
     }
 
+    # cube_concepts.csv: keep concepts held by at least this share of the cohort
+    concept_min_frequency: float = Field(default=0.01, gt=0, le=1)
+    # cube_concepts.csv: the "Last year" window, in days before the index date
+    recent_window_days: int = Field(default=365, gt=0)
+
     @field_validator("age_groups")
     @classmethod
     def _bands_ordered_and_disjoint(
@@ -107,7 +113,7 @@ class Analysis(BaseModel):
         for label, (lo, hi) in bands:
             if lo > hi:
                 raise ValueError(f"age band {label!r}: lower bound above upper bound")
-        for (a, (_, a_hi)), (b, (b_lo, _)) in zip(bands, bands[1:]):
+        for (a, (_, a_hi)), (b, (b_lo, _)) in pairwise(bands):
             if b_lo <= a_hi:
                 raise ValueError(f"age bands {a!r} and {b!r} overlap")
         return v

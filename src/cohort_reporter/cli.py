@@ -12,12 +12,15 @@ import sys
 
 from pydantic import ValidationError
 
+from cohort_reporter.cohort_source import prepare_cohort_table
 from cohort_reporter.config import create_db_engine, load_settings
-from cohort_reporter.cube import build_cube
+from cohort_reporter.cube_concepts import build_cube_concepts
+from cohort_reporter.cube_demographics import build_cube_demographics
 
 DESCRIPTION = """\
 Counts the cohort's people per sex x age band x ethnicity cell, in the CDM database, and
-writes cube.csv (people and age sums per cell). UNSUPPRESSED: proof of concept only.
+writes cube_demographics.csv (people and age sums per cell) and cube_concepts.csv (people
+with each common condition, procedure and drug, per cell). UNSUPPRESSED: proof of concept only.
 
 Settings come from the .env file (see .env.example). A real COHORTREPORTER_* environment
 variable overrides the file for one run, e.g. COHORTREPORTER_COHORT_ID=3 cohort-reporter cube ..."""
@@ -29,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cube = commands.add_parser(
         "cube",
-        help="build cube.csv",
+        help="build cube_demographics.csv and cube_concepts.csv",
         description=DESCRIPTION,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -49,13 +52,16 @@ def run_cube(args: argparse.Namespace) -> None:
 
     engine = create_db_engine(settings)
     try:
-        cells = build_cube(engine, settings, out_dir)
+        working_cohort_table = prepare_cohort_table(engine, settings)
+        cells = build_cube_demographics(engine, settings, working_cohort_table, out_dir)
+        concepts = build_cube_concepts(engine, settings, working_cohort_table, out_dir)
     finally:
         engine.dispose()
 
+    pairs = concepts.select("domain", "window", "concept_id").n_unique()
     print(
-        f"== Cube: {cells.height} cells, {cells['n'].sum()} people -> {out_dir / 'cube.csv'} "
-        "(UNSUPPRESSED)"
+        f"== Cube: {cells.height} cells, {cells['n'].sum()} people; {pairs} concept/window pairs "
+        f"-> {out_dir} (UNSUPPRESSED)"
     )
 
 
@@ -87,3 +93,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+    
