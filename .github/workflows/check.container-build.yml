@@ -74,12 +74,6 @@ jobs:
           ' || { echo "::error::pip is present in the image"; exit 1; }
           echo "::endgroup::"
 
-      - name: Set up Trivy
-        uses: aquasecurity/setup-trivy@<SHA> # vX.Y.Z
-        with:
-          version: vX.Y.Z # pin the Trivy CLI too
-          cache: true
-
       # Full report, including unfixed CVEs, to check against the README's accepted-CVE table.
       # Never fails the job.
       - name: Set up Trivy
