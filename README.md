@@ -1,5 +1,7 @@
 # Cohort Reporter
 
+![Container](https://github.com/Health-Informatics-UoN/cohort-reporter/actions/workflows/container.yml/badge.svg?branch=main)
+
 A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, …) can slice the cube by sex, age band and ethnicity, with no further processing.
 
 > **Proof of concept: the output is unsuppressed.** Small cells are not hidden, so for finely-grained cube dimensions the CSV could potentially identify people. Whether this is acceptable to be egressed to a trusted central aggregator TRE is a design decision for CoFind. For the POC, the `cube` subcommand currently refuses to run without `--unsuppressed`.
