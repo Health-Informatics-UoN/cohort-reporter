@@ -26,9 +26,13 @@ RUN uv sync --frozen --no-dev --no-editable
 
 # ---- run: just Python and the virtual environment, as a non-root user -----------------------
 FROM python:3.13-slim
+# Apply Debian security fixes released since the base image was built.
 # pip (and the copy ensurepip keeps) is not needed at run time, and its bundled packages
 # (urllib3, msgpack, ...) carry CVEs of their own
-RUN pip uninstall -y pip \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip uninstall -y pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip \
     && useradd --create-home --uid 1000 reporter
 COPY --from=build --chown=reporter:reporter /app/.venv /app/.venv
