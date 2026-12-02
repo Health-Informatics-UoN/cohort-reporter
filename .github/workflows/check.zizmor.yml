@@ -1,0 +1,13 @@
+# Security lint of this repo's GitHub Actions workflows.
+name: Zizmor
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  zizmor:
+    permissions:
+      security-events: write # zizmor uploads its findings as SARIF
+    uses: Health-Informatics-UoN/workflows/.github/workflows/zizmor.yml@836e407dbbe109f7291084a127ca92c1ac162841 # 1.11.0
