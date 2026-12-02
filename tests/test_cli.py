@@ -9,8 +9,10 @@ RUN = ["cube", "--unsuppressed", "--env-file", ""]  # settings from the test env
 @pytest.fixture(autouse=True)
 def people(omop):
     omop.cohort(1, 1, 2)
-    omop.person(1, gender_concept_id=8532, year_of_birth=1990, race_source_value="white")
-    omop.person(2, gender_concept_id=8507, year_of_birth=1950, race_source_value="black")
+    omop.concept(8527, "White")
+    omop.concept(8516, "Black or African American")
+    omop.person(1, gender_concept_id=8532, year_of_birth=1990, race_concept_id=8527)
+    omop.person(2, gender_concept_id=8507, year_of_birth=1950, race_concept_id=8516)
     omop.observation_period(1, "2000-01-01", "2010-12-31")
     omop.observation_period(2, "2000-01-01", "2010-12-31")
 
