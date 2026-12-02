@@ -5,7 +5,7 @@ name: Check Container Build
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, add-ci-build]
   workflow_dispatch:
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
@@ -82,26 +82,15 @@ jobs:
 
       # Full report, including unfixed CVEs, to check against the README's accepted-CVE table.
       # Never fails the job.
-      - name: Trivy report (includes unfixed)
-        run: |
-          trivy image --scanners vuln --severity HIGH,CRITICAL "$IMAGE" | tee trivy-report.txt
-          {
-            echo '### Trivy: HIGH/CRITICAL, including unfixed'
-            echo '```'
-            cat trivy-report.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload Trivy report
-        if: always()
-        uses: actions/upload-artifact@<SHA> # vX.Y.Z
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@<SHA> # vX.Y.Z
         with:
-          name: trivy-report
-          path: trivy-report.txt
-          if-no-files-found: ignore
+          version: vX.Y.Z
 
-      # The gate: any HIGH/CRITICAL CVE with a fix available fails the check
+      # Full report, including unfixed CVEs. Never fails the job.
+      - name: Trivy report (includes unfixed)
+        run: trivy image --scanners vuln --severity HIGH,CRITICAL "$IMAGE"
+
+      # Fails the check on any fixable HIGH/CRITICAL CVE
       - name: Trivy gate (fixable only)
-        run: |
-          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-            --exit-code 1 "$IMAGE"
+        run: trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
