@@ -7,6 +7,7 @@ from cohort_reporter.config import Analysis
 from cohort_reporter.cube_concepts import ANY_TIME, CONCEPT_COLUMNS, LAST_YEAR, build_cube_concepts
 
 MALE, FEMALE = 8507, 8532
+WHITE, ASIAN = 8527, 8515
 ASTHMA, APPENDECTOMY, ASPIRIN = 100, 200, 300
 
 F, M = ("Female", "18-49", "White"), ("Male", "0-17", "Asian")  # the two cells
@@ -16,12 +17,14 @@ F, M = ("Female", "18-49", "White"), ("Male", "0-17", "Asian")  # the two cells
 def people(omop):
     # Everyone's index date (end of observation) is 2010-12-31, so "Last year" starts 2009-12-31
     omop.cohort(1, 1, 2, 3, 4)
+    omop.concept(WHITE, "White")
+    omop.concept(ASIAN, "Asian")
     for person_id in (1, 2):
         omop.person(person_id, gender_concept_id=FEMALE, year_of_birth=1990,
-                    race_source_value="white")
+                    race_concept_id=WHITE)
     for person_id in (3, 4):
         omop.person(person_id, gender_concept_id=MALE, year_of_birth=2000,
-                    race_source_value="asian")
+                    race_concept_id=ASIAN)
     for person_id in (1, 2, 3, 4):
         omop.observation_period(person_id, "2000-01-01", "2010-12-31")
 

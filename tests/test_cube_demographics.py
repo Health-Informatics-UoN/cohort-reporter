@@ -5,19 +5,22 @@ from cohort_reporter.cohort_source import prepare_cohort_table
 from cohort_reporter.cube_demographics import DEMOGRAPHICS_COLUMNS, build_cube_demographics
 
 MALE, FEMALE = 8507, 8532
+WHITE, ASIAN = 8527, 8515
 
 
 @pytest.fixture(autouse=True)
 def people(omop):
     # The index date is the end of each person's observation period
     omop.cohort(1, 1, 2, 3, 4)
+    omop.concept(WHITE, "White")
+    omop.concept(ASIAN, "Asian")
     omop.person(1, gender_concept_id=FEMALE, year_of_birth=1990, month_of_birth=6,
-                day_of_birth=15, race_source_value="white")
+                day_of_birth=15, race_concept_id=WHITE)
     omop.observation_period(1, "2000-01-01", "2010-06-14")  # day before 20th birthday: 19
     omop.person(2, gender_concept_id=FEMALE, year_of_birth=1990, month_of_birth=6,
-                day_of_birth=15, race_source_value="white")
+                day_of_birth=15, race_concept_id=WHITE)
     omop.observation_period(2, "2000-01-01", "2010-06-15")  # 20th birthday: 20
-    omop.person(3, gender_concept_id=MALE, year_of_birth=2000, race_source_value="asian")
+    omop.person(3, gender_concept_id=MALE, year_of_birth=2000, race_concept_id=ASIAN)
     omop.observation_period(3, "2000-01-01", "2010-12-31")  # no month/day: 1 Jan, so 10
     omop.person(4, year_of_birth=1940)                       # sex and ethnicity unrecorded
     omop.observation_period(4, "2000-01-01", "2010-01-01")  # 70
