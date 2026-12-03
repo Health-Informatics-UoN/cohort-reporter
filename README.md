@@ -1,6 +1,6 @@
 # Cohort Reporter
 
-![Container](https://github.com/Health-Informatics-UoN/cohort-reporter/actions/workflows/container.yml/badge.svg?branch=main)
+![Release](https://github.com/Health-Informatics-UoN/cohort-reporter/actions/workflows/release.yml/badge.svg?branch=main)
 
 A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, …) can slice the cube by sex, age band and ethnicity, with no further processing.
 

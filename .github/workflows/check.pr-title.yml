@@ -1,0 +1,15 @@
+# PR titles must be conventional commits (feat:, fix:, chore: …). With squash merges the title
+# becomes the commit on main, which semantic-release reads to decide the next version.
+name: PR Title
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    permissions:
+      pull-requests: read
+    uses: Health-Informatics-UoN/workflows/.github/workflows/pr-title.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2

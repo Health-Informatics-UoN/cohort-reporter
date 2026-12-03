@@ -1,0 +1,57 @@
+# On push to main: the container gate (build, smoke test, Trivy), then publishes edge / sha tags,
+# cuts a semantic-release from the conventional commits since the last tag (release.config.js),
+# and re-tags that same image with the version (1.2.3, 1.2, 1, latest).
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false # never cancel a run part-way through publishing
+
+jobs:
+  scan:
+    permissions:
+      contents: read # check out the repo
+    uses: ./.github/workflows/check.container-scan.yml # zizmor: ignore[self-repository] same form as the org workflows repo
+
+  # Pushes ghcr.io/<owner>/cohort-reporter:edge (plus SHA and timestamp tags), only once
+  # the image has passed the smoke tests and the Trivy gate
+  publish:
+    needs: scan
+    permissions:
+      contents: read
+      packages: write
+    uses: Health-Informatics-UoN/workflows/.github/workflows/publish-container.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2
+    with:
+      image-name: cohort-reporter
+      image-description: "CoFind cohort-reporter site image"
+      platforms: linux/amd64,linux/arm64 # arm64 is built under emulation, untested
+
+  # Tags a GitHub release (release.config.js) if the commits since the last tag include a
+  # feat:, fix: or breaking change. Runs only after publish, so every version has an image.
+  release:
+    needs: publish
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: Health-Informatics-UoN/workflows/.github/workflows/semantic-release.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2
+    with:
+      node-version: "24"
+
+  # Re-tags the edge image built from this commit as 1.2.3, 1.2, 1 and latest (no rebuild)
+  semver:
+    needs: release
+    if: needs.release.outputs.release-created == 'true'
+    permissions:
+      packages: write
+    uses: Health-Informatics-UoN/workflows/.github/workflows/semver-container.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2
+    with:
+      image-name: cohort-reporter
+      tag: ${{ needs.release.outputs.release-tag }}
+      tag-latest: true # also move :latest to each stable release, as other org repos do

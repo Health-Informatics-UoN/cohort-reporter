@@ -1,0 +1,31 @@
+# On a PR: the container gate (build, smoke test, Trivy), then publishes the image as
+# pr-<n> / sha-<short> / tree-<hash> so a site can test it before merge.
+name: Check and Push Container
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    permissions:
+      contents: read # check out the repo
+    uses: ./.github/workflows/check.container-scan.yml # zizmor: ignore[self-repository] same form as the org workflows repo
+
+  # Pushes ghcr.io/<owner>/cohort-reporter:pr-<n> (plus sha- and tree- tags) for testing a PR
+  # before merge. Never tags edge, latest or a version. PRs from forks and Dependabot only build.
+  publish-pr:
+    needs: scan
+    permissions:
+      contents: read
+      packages: write
+    uses: Health-Informatics-UoN/workflows/.github/workflows/publish-pr-container.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2
+    with:
+      image-name: cohort-reporter
+      image-description: "CoFind cohort-reporter site image"
+      platforms: linux/amd64,linux/arm64 # arm64 is built under emulation, untested

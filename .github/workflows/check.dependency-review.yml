@@ -1,0 +1,13 @@
+# Flags dependencies a PR adds that have known vulnerabilities or disallowed licences.
+name: Dependency Review
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  dependency-review:
+    permissions:
+      contents: read
+    uses: Health-Informatics-UoN/workflows/.github/workflows/dependency-review.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2

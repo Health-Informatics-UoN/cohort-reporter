@@ -1,23 +1,19 @@
-# Builds the site image, smoke-tests it and scans it with Trivy, then publishes it on push to main.
-# Runs on every PR and push to main, and weekly so new base-image CVEs with fixes fail a run.
+# Builds the site image (amd64), smoke-tests it and scans it with Trivy: the gate every published
+# image passes first. The arm64 image is built only at publish, under emulation.
+# Called by check.push-container.yml (PRs) and release.yml (main); also runs weekly, so new
+# base-image CVEs with fixes fail a run even when nothing here changed, and on demand.
 # uv's version is pinned by the Dockerfile's UV_VERSION default, so CI and the README build match.
-name: Container
+# No concurrency block: when called it would share the caller's group and wait on itself.
+name: Container Scan
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Never cancel a run on main part-way through publishing
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Same tag as the README, so its `trivy image` commands run unchanged
@@ -97,18 +93,3 @@ jobs:
         run: |
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
             --exit-code 1 "$IMAGE"
-
-  # Pushes ghcr.io/<owner>/cohort-reporter:edge (plus SHA and timestamp tags), only once
-  # the image has passed the smoke tests and the Trivy gate
-  publish:
-    needs: build-smoke-scan
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      packages: write
-    uses: Health-Informatics-UoN/workflows/.github/workflows/publish-container.yml@95e35ac6784fe49c55c2576fecb9f6e837d60a84 # 1.9.2
-    with:
-      image-name: cohort-reporter
-      image-description: "CoFind cohort-reporter site image"
-      platforms: linux/amd64 # same as the checked image, so it reuses its layer cache
-      
