@@ -28,9 +28,4 @@ jobs:
     with:
       image-name: cohort-reporter
       image-description: "CoFind cohort-reporter site image"
-      platforms: linux/amd64,linux/arm64 # both checked natively by the scan job
-      # Reuse the scan jobs' per-architecture caches (arm64 is emulated here, so this saves most)
-      cache-from: |
-        type=gha,scope=amd64
-        type=gha,scope=arm64
-      cache-to: "" # nothing reads a cache written here
+      platforms: linux/amd64,linux/arm64 # arm64 is built under emulation, untested
