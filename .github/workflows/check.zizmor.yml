@@ -8,6 +8,8 @@ permissions: {}
 
 jobs:
   zizmor:
-    permissions:
+    permissions: # a called workflow gets at most these
+      contents: read # check out the repo
+      actions: read # upload-sarif reads the workflow run
       security-events: write # zizmor uploads its findings as SARIF
-    uses: Health-Informatics-UoN/workflows/.github/workflows/zizmor.yml@836e407dbbe109f7291084a127ca92c1ac162841 # 1.11.0
+    uses: Health-Informatics-UoN/workflows/.github/workflows/zizmor.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2

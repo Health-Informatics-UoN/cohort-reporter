@@ -1,5 +1,5 @@
-# Builds the site image, smoke-tests it and scans it with Trivy: the gate every published image
-# passes first. Called by check.push-container.yml (PRs) and release.yml (main); also runs weekly,
+# Builds the site image natively for amd64 and arm64, smoke-tests and Trivy-scans each: the gate
+# every published image passes first. Called by check.push-container.yml (PRs) and release.yml (main); also runs weekly,
 # so new base-image CVEs with fixes fail a run even when nothing here changed, and on demand.
 # uv's version is pinned by the Dockerfile's UV_VERSION default, so CI and the README build match.
 # No concurrency block: when called it would share the caller's group and wait on itself.
@@ -20,7 +20,16 @@ env:
 
 jobs:
   build-smoke-scan:
-    runs-on: ubuntu-latest
+    name: build-smoke-scan (${{ matrix.arch }})
+    strategy:
+      fail-fast: false # report both architectures even if one fails
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm # native ARM runner, free for public repos
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,15 +44,17 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           load: true # into the runner's Docker, for the steps below
           push: false
           tags: ${{ env.IMAGE }}
           pull: true # always resolve the newest python:3.13-slim
           # Weekly run rebuilds from scratch, so it scans what a fresh build would ship
           no-cache: ${{ github.event_name == 'schedule' }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # One cache per architecture, so the two jobs don't overwrite each other's; the publish
+          # jobs read both
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
 
       - name: Smoke test
         run: |
@@ -80,7 +91,7 @@ jobs:
           set -o pipefail
           trivy image --scanners vuln --severity HIGH,CRITICAL "$IMAGE" | tee trivy-report.txt
           {
-            echo '## Trivy: HIGH and CRITICAL, including unfixed'
+            echo '## Trivy (${{ matrix.arch }}): HIGH and CRITICAL, including unfixed'
             echo 'Rows with a **Fixed Version** fail the gate; the rest should match the README.'
             echo '```'
             cat trivy-report.txt

@@ -12,4 +12,4 @@ jobs:
   pr-title:
     permissions:
       pull-requests: read
-    uses: Health-Informatics-UoN/workflows/.github/workflows/pr-title.yml@836e407dbbe109f7291084a127ca92c1ac162841 # 1.11.0
+    uses: Health-Informatics-UoN/workflows/.github/workflows/pr-title.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2

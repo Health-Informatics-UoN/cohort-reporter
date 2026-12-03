@@ -24,8 +24,13 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: Health-Informatics-UoN/workflows/.github/workflows/publish-pr-container.yml@836e407dbbe109f7291084a127ca92c1ac162841 # 1.11.0
+    uses: Health-Informatics-UoN/workflows/.github/workflows/publish-pr-container.yml@a2441a2df3bce0a52287e5118a4003d116d556b7 # 1.11.2
     with:
       image-name: cohort-reporter
       image-description: "CoFind cohort-reporter site image"
-      platforms: linux/amd64 # same as the checked image, so it reuses its layer cache
+      platforms: linux/amd64,linux/arm64 # both checked natively by the scan job
+      # Reuse the scan jobs' per-architecture caches (arm64 is emulated here, so this saves most)
+      cache-from: |
+        type=gha,scope=amd64
+        type=gha,scope=arm64
+      cache-to: "" # nothing reads a cache written here
