@@ -37,10 +37,11 @@ class Settings(BaseSettings):
     cdm_schema: str         # OMOP tables, read only
     results_schema: str     # working tables are written here
 
-    # Cohort: one per run
+    # Cohort: one per run, by id or by the Bunny query UUID that names its cohort_definition
     cohort_table: str               # "schema.table", or "table" in the results schema
-    cohort_id: int
-    cohort_name: str | None = None  # default: cohort_<id>
+    cohort_id: int | None = None
+    cohort_uuid: str | None = None
+    cohort_name: str | None = None  # default: cohort_<id or uuid>
 
     # Output
     out_dir: Path | None = None     # default: out/<site_id>
