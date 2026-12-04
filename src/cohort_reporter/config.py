@@ -13,7 +13,7 @@ from __future__ import annotations
 from itertools import pairwise
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, Engine, create_engine
 
@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     # Output
     out_dir: Path | None = None     # default: out/<site_id>
 
+    @model_validator(mode="after")
+    def _one_cohort(self) -> Settings:
+        if (self.cohort_id is None) == (self.cohort_uuid is None):
+            raise ValueError("set one of COHORTREPORTER_COHORT_ID or COHORTREPORTER_COHORT_UUID")
+        return self
+
     @field_validator("cohort_table")
     @classmethod
     def _table_format(cls, v: str) -> str:
@@ -54,7 +60,7 @@ class Settings(BaseSettings):
 
     @property
     def name(self) -> str:
-        return self.cohort_name or f"cohort_{self.cohort_id}"
+        return self.cohort_name or f"cohort_{self.cohort_id or self.cohort_uuid}"
 
     @property
     def output_dir(self) -> Path:
