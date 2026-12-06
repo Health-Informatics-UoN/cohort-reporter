@@ -55,3 +55,12 @@ def test_invalid_settings_name_the_variable(run_env, monkeypatch, capsys):
     assert cli.main(RUN) == 1
     assert "COHORTREPORTER_DB_NAME" in capsys.readouterr().err
     
+
+
+def test_cohort_id_and_uuid_together_is_one_clear_error(run_env, monkeypatch, capsys):
+    monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", "abc-123")  # COHORT_ID is also set
+    assert cli.main(RUN) == 1
+    err = capsys.readouterr().err
+    assert "set one of COHORTREPORTER_COHORT_ID or COHORTREPORTER_COHORT_UUID" in err
+    assert "COHORTREPORTER_:" not in err
+    

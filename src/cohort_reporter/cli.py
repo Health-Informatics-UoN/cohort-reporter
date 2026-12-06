@@ -23,7 +23,7 @@ writes cube_demographics.csv (people and age sums per cell) and cube_concepts.cs
 with each common condition, procedure and drug, per cell). UNSUPPRESSED: proof of concept only.
 
 Settings come from the .env file (see .env.example). A real COHORTREPORTER_* environment
-variable overrides the file for one run, e.g. COHORTREPORTER_COHORT_ID=3 cohort-reporter cube ..."""
+variable overrides the file for one run, e.g. COHORTREPORTER_COHORT_NAME=test cohort-reporter cube ..."""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,8 +69,10 @@ def format_validation_error(err: ValidationError) -> str:
     """One line per problem, named by environment variable."""
     lines = []
     for e in err.errors(include_url=False):
-        field = str(e["loc"][0]) if e["loc"] else ""
-        lines.append(f"  COHORTREPORTER_{field.upper()}: {e['msg']}")
+        if e["loc"]:
+            lines.append(f"  COHORTREPORTER_{str(e['loc'][0]).upper()}: {e['msg']}")
+        else:  # a check across several settings, e.g. COHORT_ID vs COHORT_UUID
+            lines.append(f"  {e['msg']}")
     return "invalid settings:\n" + "\n".join(lines)
 
 
