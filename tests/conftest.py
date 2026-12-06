@@ -28,6 +28,12 @@ COHORT = Table(
     Column("cohort_end_date", Date),
     schema="cdm",
 )
+COHORT_DEFINITION = Table(
+    "cohort_definition", _metadata,
+    Column("cohort_definition_id", Integer),
+    Column("cohort_definition_name", String),  # Bunny writes the query UUID here
+    schema="cdm",
+)
 OBSERVATION_PERIOD = Table(
     "observation_period", _metadata,
     Column("person_id", BigInteger),
@@ -94,6 +100,9 @@ class Omop:
         ]
         with self.engine.begin() as conn:
             conn.execute(insert(COHORT), rows)
+
+    def cohort_definition(self, cohort_id: int, name: str) -> None:
+        self._insert(COHORT_DEFINITION, cohort_definition_id=cohort_id, cohort_definition_name=name)
 
     def person(
         self,

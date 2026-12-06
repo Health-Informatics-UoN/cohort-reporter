@@ -48,7 +48,7 @@ def test_missing_required_settings_are_all_reported():
     with pytest.raises(ValidationError) as err:
         load_settings(env_file=None)
     missing = {e["loc"][0] for e in err.value.errors()}
-    assert {"db_name", "db_user", "db_password", "cohort_table", "cohort_id"} <= missing
+    assert {"db_name", "db_user", "db_password", "cohort_table"} <= missing
 
 
 def test_bad_values_are_rejected(env, monkeypatch):
@@ -120,3 +120,23 @@ def test_bad_age_bands_are_rejected(bands, message):
 def test_analysis_is_read_only():
     with pytest.raises(ValidationError):
         ANALYSIS.age_groups = {}
+
+
+def test_cohort_by_uuid_instead_of_id(env, monkeypatch):
+    monkeypatch.delenv("COHORTREPORTER_COHORT_ID")
+    monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", "abc-123")
+    s = load_settings(env_file=None)
+    assert s.cohort_id is None
+    assert s.cohort_uuid == "abc-123"
+    assert s.name == "cohort_abc-123"
+
+
+@pytest.mark.parametrize("uuid", [None, "abc-123"])  # neither set, or both set
+def test_exactly_one_of_cohort_id_and_uuid(env, monkeypatch, uuid):
+    if uuid is None:
+        monkeypatch.delenv("COHORTREPORTER_COHORT_ID")
+    else:
+        monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", uuid)
+    with pytest.raises(ValidationError, match="set one of"):
+        load_settings(env_file=None)
+        

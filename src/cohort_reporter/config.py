@@ -13,7 +13,7 @@ from __future__ import annotations
 from itertools import pairwise
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, Engine, create_engine
 
@@ -37,13 +37,20 @@ class Settings(BaseSettings):
     cdm_schema: str         # OMOP tables, read only
     results_schema: str     # working tables are written here
 
-    # Cohort: one per run
+    # Cohort: one per run, by id or by the Bunny query UUID that names its cohort_definition
     cohort_table: str               # "schema.table", or "table" in the results schema
-    cohort_id: int
-    cohort_name: str | None = None  # default: cohort_<id>
+    cohort_id: int | None = None
+    cohort_uuid: str | None = None
+    cohort_name: str | None = None  # default: cohort_<id or uuid>
 
     # Output
     out_dir: Path | None = None     # default: out/<site_id>
+
+    @model_validator(mode="after")
+    def _one_cohort(self) -> Settings:
+        if (self.cohort_id is None) == (self.cohort_uuid is None):
+            raise ValueError("set one of COHORTREPORTER_COHORT_ID or COHORTREPORTER_COHORT_UUID")
+        return self
 
     @field_validator("cohort_table")
     @classmethod
@@ -54,7 +61,7 @@ class Settings(BaseSettings):
 
     @property
     def name(self) -> str:
-        return self.cohort_name or f"cohort_{self.cohort_id}"
+        return self.cohort_name or f"cohort_{self.cohort_id or self.cohort_uuid}"
 
     @property
     def output_dir(self) -> Path:

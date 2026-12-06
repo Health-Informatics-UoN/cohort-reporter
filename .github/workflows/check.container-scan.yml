@@ -45,6 +45,9 @@ jobs:
           no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # Rebuild the apt upgrade layer every run: Debian fixes don't change the base image,
+          # so the cached layer would otherwise keep packages that now have a fix
+          build-args: APT_REFRESH=${{ github.run_id }}
 
       - name: Smoke test
         run: |

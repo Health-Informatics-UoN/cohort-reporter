@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from sqlalchemy import func, inspect, select, table
 
-from cohort_reporter.cohort_source import prepare_cohort_table
+from cohort_reporter.cohort_source import prepare_cohort_table, resolve_cohort_id
 from cohort_reporter.config import load_settings
 
 
@@ -64,4 +64,40 @@ def test_failed_rebuild_keeps_the_previous_copy(engine, settings, monkeypatch):
     with engine.connect() as conn:
         count = select(func.count()).select_from(table("cr_cohort", schema="results"))
         assert conn.execute(count).scalar_one() == 3
+        
+
+
+@pytest.fixture
+def by_uuid(monkeypatch):
+    """Settings that name the cohort by Bunny's query UUID instead of its id."""
+
+    def settings_for(uuid: str):
+        monkeypatch.delenv("COHORTREPORTER_COHORT_ID")
+        monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", uuid)
+        return load_settings(env_file=None)
+
+    return settings_for
+
+
+def test_cohort_id_given_is_used_as_is(engine, settings):
+    assert resolve_cohort_id(engine, settings) == 1
+
+
+def test_cohort_found_by_uuid(engine, omop, settings, by_uuid):
+    omop.cohort_definition(1, "query-a")
+    omop.cohort_definition(2, "query-b")
+    rows = read(engine, prepare_cohort_table(engine, by_uuid("query-a")))
+    assert [r.subject_id for r in rows] == [10, 11, 12]
+
+
+def test_same_uuid_twice_takes_the_latest(engine, omop, settings, by_uuid):
+    omop.cohort_definition(1, "query-a")
+    omop.cohort_definition(2, "query-a")  # the query was run again
+    assert resolve_cohort_id(engine, by_uuid("query-a")) == 2
+
+
+def test_unknown_uuid_is_an_error(engine, omop, settings, by_uuid):
+    omop.cohort_definition(1, "query-a")
+    with pytest.raises(ValueError, match="No cohort named 'query-z'"):
+        resolve_cohort_id(engine, by_uuid("query-z"))
         

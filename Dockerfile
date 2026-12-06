@@ -27,6 +27,9 @@ RUN uv sync --frozen --no-dev --no-editable
 # ---- run: just Python and the virtual environment, as a non-root user -----------------------
 FROM python:3.13-slim
 # Apply Debian security fixes released since the base image was built.
+# Debian fixes don't change the base image digest, so a cached layer would keep the old packages:
+# CI passes a new APT_REFRESH each run to rebuild this layer (locally: --build-arg APT_REFRESH=$(date +%F)).
+ARG APT_REFRESH
 # pip (and the copy ensurepip keeps) is not needed at run time, and its bundled packages
 # (urllib3, msgpack, ...) carry CVEs of their own
 RUN apt-get update \

@@ -31,6 +31,7 @@ jobs:
       image-name: cohort-reporter
       image-description: "CoFind cohort-reporter site image"
       platforms: linux/amd64,linux/arm64 # arm64 is built under emulation, untested
+      build-args: APT_REFRESH=${{ github.run_id }}
 
   # Tags a GitHub release (release.config.js) if the commits since the last tag include a
   # feat:, fix: or breaking change. Runs only after publish, so every version has an image.
