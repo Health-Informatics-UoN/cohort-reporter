@@ -109,7 +109,7 @@ echo "Bunny's published result: $(jq -c . "$WORK/bunny_result.json")"
 echo
 echo "In .env:"
 echo "COHORTREPORTER_COHORT_TABLE=$CDM_SCHEMA.cohort"
-echo "COHORTREPORTER_COHORT_ID=$ID"
+echo "COHORTREPORTER_COHORT_UUID=$UUID"
 if [[ -n "${NAME:-}" ]]; then
   COHORT_NAME="$(tr '[:upper:]' '[:lower:]' <<<"$NAME" | tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//')"
   echo "# rename if you like"
