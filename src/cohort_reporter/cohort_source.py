@@ -17,6 +17,7 @@ from sqlalchemy import (
     select,
     table,
 )
+from sqlalchemy.schema import CreateSchema
 
 from cohort_reporter.config import Settings
 
@@ -85,6 +86,7 @@ def prepare_cohort_table(
     )
 
     with engine.begin() as conn:  # one transaction: an error rolls everything back
+        conn.execute(CreateSchema(settings.results_schema, if_not_exists=True))
         working_cohort_table.drop(conn, checkfirst=True)
         working_cohort_table.create(conn)
         columns = [c.name for c in working_cohort_table.columns]
