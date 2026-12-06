@@ -93,14 +93,14 @@ The script:
 uv run cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube_demographics.csv, cube_concepts.csv
 ```
 
-The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. The source cohort table is only read; working tables go in the results schema.
+The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. The CDM and the source cohort table are only read. Two working tables are written to the results schema, which is created if it doesn't exist; the database user needs `CREATE` permission on the database for that, or the schema must already exist.
 
 |Option|Meaning|
 |---|---|
 |`--env-file PATH`|Settings file. Default: `.env`|
 |`--unsuppressed`|Required: confirms that counts are not suppressed|
 
-Every other setting lives in `.env`. A `COHORTREPORTER_*` environment variable overrides the file for one run, e.g. `COHORTREPORTER_COHORT_ID=3 uv run cohort-reporter cube --unsuppressed`.
+Every other setting lives in `.env`. A `COHORTREPORTER_*` environment variable overrides the file for one run, e.g. `COHORTREPORTER_COHORT_NAME=test uv run cohort-reporter cube --unsuppressed`.
 
 Set `COHORTREPORTER_DEBUG=1` to see the full Python traceback instead of a one-line message.
 
@@ -178,10 +178,10 @@ Two consequences:
     ```bash
     COHORTREPORTER_DB_HOST=localhost              # plus DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
     COHORTREPORTER_CDM_SCHEMA=public              # OMOP tables, read only
-    COHORTREPORTER_RESULTS_SCHEMA=cohort_reporter # working tables
+    COHORTREPORTER_RESULTS_SCHEMA=cohort_reporter # working tables; created if missing
     COHORTREPORTER_COHORT_TABLE=public.cohort     # an existing OMOP cohort table, e.g. Bunny's
-    COHORTREPORTER_COHORT_ID=1
-    COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id>
+    COHORTREPORTER_COHORT_UUID=<bunny query uuid> # or COHORTREPORTER_COHORT_ID=<id>; set one
+    COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id or uuid>
     ```
     
     Settings are validated on load (`Settings` in `config.py`): a missing or misspelt variable is reported by name. In the real file keep comments on their own lines, as `docker --env-file` reads trailing comments as part of the value.
@@ -219,15 +219,14 @@ Inside the container, `COHORTREPORTER_DB_HOST` must be the database's container 
 - **Disclosure control**: small-cell suppression (and secondary suppression or rounding) before any cube can leave a TRE. Or alternatively the cubes can leave unsuppressed to a trusted central aggregator TRE.
 - **More cubes**: `cube_incidence.csv`, new patients per year and the incidence rate (prototyped in R on a separate branch).
 - **Federation**: sites send base cells, and the central TRE stacks them and rolls them up.
-- **`bunny` cohort source**: find Bunny's persisted rows by query UUID.
 
 ## Security
 
-The site image is built to be small, locked and unprivileged:
+The site image is built to be small and locked:
 
 - multi-stage build on `python:3.13-slim`; only Python and the virtual environment reach the final image;
 - dependencies installed exactly from `uv.lock` (`uv sync --frozen`); nothing is downloaded at run time;
-- runs as the non-root user `reporter`;
+- runs as root for now: Funnel, the TES backend, mounts `/outputs` as root-owned, so a non-root user can't write the cubes there. Revisit once the TES deployment allows a non-root user;
 - pip and `ensurepip` removed from the run stage (not needed at run time, and their bundled packages carry CVEs);
 - `.dockerignore` keeps `.env` (database password) and `out/` (unsuppressed counts) out of the build context.
 
@@ -238,16 +237,15 @@ trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed cohort-rep
 trivy image --scanners vuln --severity HIGH,CRITICAL cohort-reporter                    # includes unfixed
 ```
 
-All Python packages in the image scan clean. The remaining HIGH findings are Debian base-image packages for which Debian has not yet released a fix (status `affected` / `fix_deferred`), so neither `apt-get upgrade` nor a newer tag removes them. They are accepted because none is reachable from what this container does: a non-root batch job that connects to Postgres and writes CSVs.
+All Python packages in the image scan clean. The remaining HIGH findings are Debian base-image packages for which Debian has not yet released a fix (status `affected` / `fix_deferred`), so neither `apt-get upgrade` nor a newer tag removes them. They are accepted because none is reachable from what this container does: a batch job that connects to Postgres and writes CSVs.
 
 |Packages|CVEs|Why not reachable here|
 |---|---|---|
-|util-linux family (`mount`, `login`, `libmount1`, `libblkid1`, …)|CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410|mount helpers, `nsenter` and cgroups are never run, and the container is not root|
+|util-linux family (`mount`, `login`, `libmount1`, `libblkid1`, …)|CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410|mount helpers, `nsenter` and cgroups are never run|
 |`libncursesw6`, `libtinfo6`, `ncurses-*`|CVE-2025-69720|terminal library; unused by a batch job|
-|`openssl`, `libssl3t64`|CVE-2026-107494, CVE-2026-124709|QUIC denial of service; the tool makes no QUIC connections|
 |`libsqlite3-0`|CVE-2026-119373, CVE-2026-119374, CVE-2026-119379|SQLite FTS5 and session features; SQLite is not used|
 |`libsystemd0`, `libudev1`|CVE-2026-16742|`systemd-homed`; there is no systemd in the container|
 |`libacl1`|CVE-2026-54369|ACL symlink handling; not used|
 |`perl-base`|CVE-2026-9538|Perl `Archive::Tar`; not used|
 
-As of the Trivy scan of 24 November 2026 (Debian 13.8). Rebuild with `docker build --pull` regularly to pick up fixes as Debian releases them, and revisit this table then.
+As of the Trivy scan of 24 November 2026 (Debian 13.8). Rebuild with `docker build --pull --build-arg APT_REFRESH=$(date +%F)` regularly to pick up fixes as Debian releases them, and revisit this table then.
