@@ -40,6 +40,7 @@ def prepare_cohort_table(
     source_schema, source_table = settings.cohort_schema_table
     if not inspect(engine).has_table(source_table, schema=source_schema):
         raise ValueError(f"Cohort table not found: {source_schema}.{source_table}")
+    cohort_id = resolve_cohort_id(engine, settings)
 
     # Lightweight descriptions of the source tables: only the columns used, no reflection
     source_cohort = table(
@@ -54,7 +55,7 @@ def prepare_cohort_table(
 
     people = (
         select(source_cohort.c.cohort_definition_id, source_cohort.c.subject_id)
-        .where(source_cohort.c.cohort_definition_id == settings.cohort_id)
+        .where(source_cohort.c.cohort_definition_id == cohort_id)
         .distinct()
         .subquery("people")
     )
@@ -91,7 +92,7 @@ def prepare_cohort_table(
         n = conn.execute(select(func.count()).select_from(working_cohort_table)).scalar_one()
         if n == 0:
             raise ValueError(
-                f"No rows for cohort id {settings.cohort_id} in {source_schema}.{source_table} "
+                f"No rows for cohort id {cohort_id} in {source_schema}.{source_table} "
                 "(or none of its people have an observation period)"
             )
     return working_cohort_table
@@ -120,3 +121,4 @@ def resolve_cohort_id(engine: Engine, settings: Settings) -> int:
             "(Bunny logs a failed write and still exits 0: check its log)"
         )
     return cohort_id
+    
