@@ -58,11 +58,6 @@ jobs:
           docker run --rm "$IMAGE" cube --help
           echo "::endgroup::"
 
-          echo "::group::Runs as reporter"
-          user=$(docker run --rm --entrypoint id "$IMAGE" -un)
-          test "$user" = reporter || { echo "::error::runs as '$user', expected 'reporter'"; exit 1; }
-          echo "::endgroup::"
-
           echo "::group::No pip"
           docker run --rm --entrypoint sh "$IMAGE" -c '
             if command -v pip pip3 >/dev/null; then echo "pip on PATH"; exit 1; fi

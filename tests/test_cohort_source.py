@@ -100,4 +100,10 @@ def test_unknown_uuid_is_an_error(engine, omop, settings, by_uuid):
     omop.cohort_definition(1, "query-a")
     with pytest.raises(ValueError, match="No cohort named 'query-z'"):
         resolve_cohort_id(engine, by_uuid("query-z"))
+
+
+def test_results_schema_is_created_if_missing(engine, settings, monkeypatch):
+    monkeypatch.setenv("COHORTREPORTER_RESULTS_SCHEMA", "new_results")
+    prepare_cohort_table(engine, load_settings(env_file=None))
+    assert inspect(engine).has_table("cr_cohort", schema="new_results")
         
