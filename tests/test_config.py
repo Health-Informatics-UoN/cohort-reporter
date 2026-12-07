@@ -150,6 +150,14 @@ def test_setting_read_from_another_variable(env, monkeypatch):
 
 def test_from_naming_an_unset_variable_is_an_error(env, monkeypatch):
     monkeypatch.setenv("COHORTREPORTER_DB_USER_FROM", "NOPE")
-    with pytest.raises(ValueError, match="NOPE"):
+    with pytest.raises(ValidationError, match="NOPE"):
         load_settings(env_file=None)
+
+
+def test_from_in_dotenv(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRE_USER", "ephemeral")
+    dotenv = tmp_path / ".env"
+    settings = {**REQUIRED, "COHORTREPORTER_DB_USER_FROM": "TRE_USER"}
+    dotenv.write_text("\n".join(f"{k}={v}" for k, v in settings.items()))
+    assert load_settings(env_file=str(dotenv)).db_user == "ephemeral"
         
