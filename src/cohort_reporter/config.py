@@ -18,10 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, Engine, create_engine
 
-# Settings whose value can come from another environment variable, for platforms (e.g. a TRE)
-# that inject credentials under their own names: COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword
-FROM_ANOTHER_VARIABLE = ("db_host", "db_port", "db_name", "db_user", "db_password")
-
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -42,6 +38,14 @@ class Settings(BaseSettings):
     cdm_schema: str         # OMOP tables, read only
     results_schema: str     # working tables are written here
 
+    # Read a DB setting from another variable instead, for platforms (e.g. a TRE) that inject
+    # credentials under their own names: COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword
+    db_host_from: str | None = None
+    db_port_from: str | None = None
+    db_name_from: str | None = None
+    db_user_from: str | None = None
+    db_password_from: str | None = None
+
     # Cohort: one per run, by id or by the Bunny query UUID that names its cohort_definition
     cohort_table: str               # "schema.table", or "table" in the results schema
     cohort_id: int | None = None
@@ -50,6 +54,19 @@ class Settings(BaseSettings):
 
     # Output
     out_dir: Path | None = None     # default: out/<site_id>
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_from_other_variables(cls, data: dict) -> dict:
+        for field in ("db_host", "db_port", "db_name", "db_user", "db_password"):
+            source = data.get(f"{field}_from")
+            if source:
+                if source not in os.environ:
+                    raise ValueError(
+                        f"COHORTREPORTER_{field.upper()}_FROM names {source}, which is not set"
+                    )
+                data[field] = os.environ[source]
+        return data
 
     @model_validator(mode="after")
     def _one_cohort(self) -> Settings:
@@ -83,14 +100,6 @@ def load_settings(env_file: str | None = ".env", **overrides: object) -> Setting
     """Load and validate the settings. Overrides that are None (not given) are dropped.
     Raises pydantic.ValidationError listing every problem."""
     given = {k: v for k, v in overrides.items() if v is not None}
-    for field in FROM_ANOTHER_VARIABLE:
-        source = os.environ.get(f"COHORTREPORTER_{field.upper()}_FROM")
-        if source and field not in given:
-            if source not in os.environ:
-                raise ValueError(
-                    f"COHORTREPORTER_{field.upper()}_FROM names {source}, which is not set"
-                )
-            given[field] = os.environ[source]
     return Settings(_env_file=env_file, **given)
 
 
