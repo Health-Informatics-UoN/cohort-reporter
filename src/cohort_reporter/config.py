@@ -10,12 +10,17 @@ a new version of the package.
 
 from __future__ import annotations
 
+import os
 from itertools import pairwise
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, Engine, create_engine
+
+# Settings whose value can come from another environment variable, for platforms (e.g. a TRE)
+# that inject credentials under their own names: COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword
+FROM_ANOTHER_VARIABLE = ("db_host", "db_port", "db_name", "db_user", "db_password")
 
 
 class Settings(BaseSettings):
@@ -78,6 +83,14 @@ def load_settings(env_file: str | None = ".env", **overrides: object) -> Setting
     """Load and validate the settings. Overrides that are None (not given) are dropped.
     Raises pydantic.ValidationError listing every problem."""
     given = {k: v for k, v in overrides.items() if v is not None}
+    for field in FROM_ANOTHER_VARIABLE:
+        source = os.environ.get(f"COHORTREPORTER_{field.upper()}_FROM")
+        if source and field not in given:
+            if source not in os.environ:
+                raise ValueError(
+                    f"COHORTREPORTER_{field.upper()}_FROM names {source}, which is not set"
+                )
+            given[field] = os.environ[source]
     return Settings(_env_file=env_file, **given)
 
 

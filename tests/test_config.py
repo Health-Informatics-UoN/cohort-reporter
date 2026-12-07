@@ -139,4 +139,17 @@ def test_exactly_one_of_cohort_id_and_uuid(env, monkeypatch, uuid):
         monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", uuid)
     with pytest.raises(ValidationError, match="set one of"):
         load_settings(env_file=None)
+
+
+def test_setting_read_from_another_variable(env, monkeypatch):
+    monkeypatch.delenv("COHORTREPORTER_DB_USER")
+    monkeypatch.setenv("TRE_USER", "ephemeral")
+    monkeypatch.setenv("COHORTREPORTER_DB_USER_FROM", "TRE_USER")
+    assert load_settings(env_file=None).db_user == "ephemeral"
+
+
+def test_from_naming_an_unset_variable_is_an_error(env, monkeypatch):
+    monkeypatch.setenv("COHORTREPORTER_DB_USER_FROM", "NOPE")
+    with pytest.raises(ValueError, match="NOPE"):
+        load_settings(env_file=None)
         
