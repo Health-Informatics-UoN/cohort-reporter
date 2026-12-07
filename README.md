@@ -184,6 +184,8 @@ Two consequences:
     COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id or uuid>
     ```
     
+    Any `DB_*` setting can instead name another environment variable to read its value from, for platforms that inject credentials under their own names, e.g. `COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword` (5S-TES). A pointer takes priority over every other source; the variable it names must be set in the real environment, not in `.env`.
+
     Settings are validated on load (`Settings` in `config.py`): a missing or misspelt variable is reported by name. In the real file keep comments on their own lines, as `docker --env-file` reads trailing comments as part of the value.
 - **Analysis** (`ANALYSIS` in `config.py`): the age bands, fixed in code and identical at every site so results stack. Nothing in `.env` can change them; changing them is a new version of the package.
 - **Site hooks** (`site_hooks.py`): `ethnicity_by_person()` returns each person's ethnicity as the name of their `race_concept_id` in the OMOP vocabulary (`race_source_value` is ignored, so fix any wrong mapping in the ETL); anyone it leaves out, or with concept 0, counts as `Unknown`. A site with another ethnicity source replaces this hook.

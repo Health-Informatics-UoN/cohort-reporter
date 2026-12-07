@@ -1,7 +1,9 @@
 """Configuration: the site and cohort settings (from the environment), and the fixed analysis.
 
 Settings: every variable starts with COHORTREPORTER_. Real environment variables take priority
-over .env, and arguments passed to load_settings() (e.g. from the command line) over both.
+over .env, and arguments passed to load_settings() over both. A DB_* setting can instead point
+at another environment variable (COHORTREPORTER_DB_USER_FROM=postgresUsername); a pointer beats
+every other source.
 
 ANALYSIS: fixed in code and identical at every site, so cubes from different sites can be added
 together. It is a plain BaseModel, so nothing in the environment can change it; changing it is
@@ -10,6 +12,7 @@ a new version of the package.
 
 from __future__ import annotations
 
+import os
 from itertools import pairwise
 from pathlib import Path
 
@@ -35,7 +38,15 @@ class Settings(BaseSettings):
     db_user: str
     db_password: SecretStr  # shown as ********** in logs and errors
     cdm_schema: str         # OMOP tables, read only
-    results_schema: str     # working tables are written here
+    results_schema: str     # working tables are written here; created if missing
+
+    # Read a DB setting from another variable instead, for platforms (e.g. a TRE) that inject
+    # credentials under their own names: COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword
+    db_host_from: str | None = None
+    db_port_from: str | None = None
+    db_name_from: str | None = None
+    db_user_from: str | None = None
+    db_password_from: str | None = None
 
     # Cohort: one per run, by id or by the Bunny query UUID that names its cohort_definition
     cohort_table: str               # "schema.table", or "table" in the results schema
@@ -45,6 +56,22 @@ class Settings(BaseSettings):
 
     # Output
     out_dir: Path | None = None     # default: out/<site_id>
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_from_other_variables(cls, data: dict) -> dict:
+        """Resolve the *_FROM pointers before validation, so the value they point at is checked
+        and converted like any other (e.g. "5432" -> 5432). data is the raw values gathered from
+        every source, keyed by field name."""
+        for field in ("db_host", "db_port", "db_name", "db_user", "db_password"):
+            source = data.get(f"{field}_from")
+            if source:
+                if source not in os.environ:
+                    raise ValueError(
+                        f"COHORTREPORTER_{field.upper()}_FROM names {source}, which is not set"
+                    )
+                data[field] = os.environ[source]
+        return data
 
     @model_validator(mode="after")
     def _one_cohort(self) -> Settings:
