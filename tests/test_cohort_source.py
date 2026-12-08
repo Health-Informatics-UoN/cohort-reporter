@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from sqlalchemy import func, inspect, select, table
+from sqlalchemy import inspect, select
 
 from cohort_reporter.cohort_source import prepare_cohort_table, resolve_cohort_id
 from cohort_reporter.config import load_settings
@@ -38,11 +38,11 @@ def test_one_row_per_person_and_only_the_chosen_cohort(engine, settings):
     assert {r.cohort_definition_id for r in rows} == {1}
 
 
-def test_written_to_results_schema_and_rebuilt_on_rerun(engine, settings):
-    prepare_cohort_table(engine, settings)
-    rows = read(engine, prepare_cohort_table(engine, settings))  # second run replaces the first
+def test_nothing_is_written(engine, settings):
+    tables_before = inspect(engine).get_table_names(schema="cdm")
+    rows = read(engine, prepare_cohort_table(engine, settings))
     assert len(rows) == 3
-    assert inspect(engine).has_table("cr_cohort", schema="results")
+    assert inspect(engine).get_table_names(schema="cdm") == tables_before
 
 
 def test_missing_table_and_empty_cohort_are_errors(engine, settings, monkeypatch):
@@ -54,17 +54,6 @@ def test_missing_table_and_empty_cohort_are_errors(engine, settings, monkeypatch
     monkeypatch.setenv("COHORTREPORTER_COHORT_ID", "99")
     with pytest.raises(ValueError, match="No rows"):
         prepare_cohort_table(engine, load_settings(env_file=None))
-
-
-def test_failed_rebuild_keeps_the_previous_copy(engine, settings, monkeypatch):
-    prepare_cohort_table(engine, settings)
-    monkeypatch.setenv("COHORTREPORTER_COHORT_ID", "99")
-    with pytest.raises(ValueError):
-        prepare_cohort_table(engine, load_settings(env_file=None))
-    with engine.connect() as conn:
-        count = select(func.count()).select_from(table("cr_cohort", schema="results"))
-        assert conn.execute(count).scalar_one() == 3
-        
 
 
 @pytest.fixture
@@ -100,10 +89,4 @@ def test_unknown_uuid_is_an_error(engine, omop, settings, by_uuid):
     omop.cohort_definition(1, "query-a")
     with pytest.raises(ValueError, match="No cohort named 'query-z'"):
         resolve_cohort_id(engine, by_uuid("query-z"))
-
-
-def test_results_schema_is_created_if_missing(engine, settings, monkeypatch):
-    monkeypatch.setenv("COHORTREPORTER_RESULTS_SCHEMA", "new_results")
-    prepare_cohort_table(engine, load_settings(env_file=None))
-    assert inspect(engine).has_table("cr_cohort", schema="new_results")
         
