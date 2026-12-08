@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import polars as pl
-from sqlalchemy import Engine, Table
+from sqlalchemy import CTE, Engine
 
 from cohort_reporter.config import Settings
 from cohort_reporter.cube import CUBE_DIMS, cells_query, people_query
@@ -21,7 +21,7 @@ DEMOGRAPHICS_COLUMNS = ["cohort_name", *CUBE_DIMS, "n", "sum_age", "sum_age_sq"]
 
 
 def build_cube_demographics(
-    engine: Engine, settings: Settings, working_cohort_table: Table, out_dir: str | Path
+    engine: Engine, settings: Settings, working_cohort_table: CTE, out_dir: str | Path
 ) -> pl.DataFrame:
     """Build cube_demographics.csv from the prepared working cohort table."""
     query = cells_query(people_query(working_cohort_table, settings))

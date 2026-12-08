@@ -1,23 +1,8 @@
-"""Prepare the working copy of the cohort that every cube is built from."""
+"""The working cohort that every cube is built from, as a query: nothing is written."""
 
 from __future__ import annotations
 
-from sqlalchemy import (
-    BigInteger,
-    Column,
-    Date,
-    Engine,
-    Integer,
-    MetaData,
-    Table,
-    column,
-    func,
-    insert,
-    inspect,
-    select,
-    table,
-)
-from sqlalchemy.schema import CreateSchema
+from sqlalchemy import CTE, Engine, column, func, inspect, select, table
 
 from cohort_reporter.config import Settings
 
@@ -26,17 +11,17 @@ WORKING_COHORT_TABLE = "cr_cohort"
 
 def prepare_cohort_table(
     engine: Engine, settings: Settings, name: str = WORKING_COHORT_TABLE
-) -> Table:
-    """Copy the cohort into the results schema with its index date moved.
+) -> CTE:
+    """The cohort with its index date moved, as a CTE the cubes build on.
 
     One row per person, with cohort_start_date (the index date) and cohort_end_date both set to
     the end of the person's latest observation period: Bunny's rows carry the date the query
     ran, so they have no usable index date of their own. People with no observation period are
     dropped.
 
-    Runs entirely in the database (INSERT ... SELECT): no rows are loaded into Python. The
-    source table is only read. The copy is rebuilt in one transaction, so if anything fails the
-    previous copy is left as it was.
+    Read only: the cohort and CDM tables are only queried and nothing is written, so it
+    needs no write access (a TRE's per-job database user usually has none). The cohort
+    is checked to be non-empty here, so a bad id or UUID fails early.
     """
     source_schema, source_table = settings.cohort_schema_table
     if not inspect(engine).has_table(source_table, schema=source_schema):
@@ -75,29 +60,16 @@ def prepare_cohort_table(
         last_end.c.end_date.label("cohort_end_date"),
     ).join_from(people, last_end, people.c.subject_id == last_end.c.person_id)
 
-    working_cohort_table = Table(
-        name,
-        MetaData(),
-        Column("cohort_definition_id", Integer, nullable=False),
-        Column("subject_id", BigInteger, nullable=False),
-        Column("cohort_start_date", Date, nullable=False),
-        Column("cohort_end_date", Date, nullable=False),
-        schema=settings.results_schema,
-    )
+    working_cohort = working_rows.cte(name)
 
-    with engine.begin() as conn:  # one transaction: an error rolls everything back
-        conn.execute(CreateSchema(settings.results_schema, if_not_exists=True))
-        working_cohort_table.drop(conn, checkfirst=True)
-        working_cohort_table.create(conn)
-        columns = [c.name for c in working_cohort_table.columns]
-        conn.execute(insert(working_cohort_table).from_select(columns, working_rows))
-        n = conn.execute(select(func.count()).select_from(working_cohort_table)).scalar_one()
-        if n == 0:
-            raise ValueError(
-                f"No rows for cohort id {cohort_id} in {source_schema}.{source_table} "
-                "(or none of its people have an observation period)"
-            )
-    return working_cohort_table
+    with engine.connect() as conn:
+        n = conn.execute(select(func.count()).select_from(working_cohort)).scalar_one()
+    if n == 0:
+        raise ValueError(
+            f"No rows for cohort id {cohort_id} in {source_schema}.{source_table} "
+            "(or none of its people have an observation period)"
+        )
+    return working_cohort
 
 
 def resolve_cohort_id(engine: Engine, settings: Settings) -> int:

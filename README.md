@@ -93,7 +93,7 @@ The script:
 uv run cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube_demographics.csv, cube_concepts.csv
 ```
 
-The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. The CDM and the source cohort table are only read. Two working tables are written to the results schema, which is created if it doesn't exist; the database user needs `CREATE` permission on the database for that, or the schema must already exist.
+The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. It only reads from the database: the working cohort is built inside the queries and nothing is written back, so a read-only database user is enough (a TRE's per-job user usually is one).
 
 |Option|Meaning|
 |---|---|
@@ -178,7 +178,6 @@ Two consequences:
     ```bash
     COHORTREPORTER_DB_HOST=localhost              # plus DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
     COHORTREPORTER_CDM_SCHEMA=public              # OMOP tables, read only
-    COHORTREPORTER_RESULTS_SCHEMA=cohort_reporter # working tables; created if missing
     COHORTREPORTER_COHORT_TABLE=public.cohort     # an existing OMOP cohort table, e.g. Bunny's
     COHORTREPORTER_COHORT_UUID=<bunny query uuid> # or COHORTREPORTER_COHORT_ID=<id>; set one
     COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id or uuid>
