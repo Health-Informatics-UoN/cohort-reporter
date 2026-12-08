@@ -8,7 +8,6 @@ REQUIRED = {
     "COHORTREPORTER_DB_USER": "postgres",
     "COHORTREPORTER_DB_PASSWORD": "secret",
     "COHORTREPORTER_CDM_SCHEMA": "public",
-    "COHORTREPORTER_RESULTS_SCHEMA": "cohort_reporter",
     "COHORTREPORTER_COHORT_TABLE": "public.cohort",
     "COHORTREPORTER_COHORT_ID": "1",
 }
@@ -63,7 +62,7 @@ def test_bad_values_are_rejected(env, monkeypatch):
 
 @pytest.mark.parametrize(
     ("table", "expected"),
-    [("public.cohort", ("public", "cohort")), ("cohort", ("cohort_reporter", "cohort"))],
+    [("public.cohort", ("public", "cohort")), ("cohort", ("public", "cohort"))],
 )
 def test_cohort_table_schema(env, monkeypatch, table, expected):
     monkeypatch.setenv("COHORTREPORTER_COHORT_TABLE", table)
@@ -160,4 +159,4 @@ def test_from_in_dotenv(tmp_path, monkeypatch):
     settings = {**REQUIRED, "COHORTREPORTER_DB_USER_FROM": "TRE_USER"}
     dotenv.write_text("\n".join(f"{k}={v}" for k, v in settings.items()))
     assert load_settings(env_file=str(dotenv)).db_user == "ephemeral"
-        
+    

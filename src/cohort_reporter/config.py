@@ -37,8 +37,7 @@ class Settings(BaseSettings):
     db_name: str
     db_user: str
     db_password: SecretStr  # shown as ********** in logs and errors
-    cdm_schema: str         # OMOP tables, read only
-    results_schema: str     # working tables are written here; created if missing
+    cdm_schema: str         # OMOP tables, read only; nothing is written to the database
 
     # Read a DB setting from another variable instead, for platforms (e.g. a TRE) that inject
     # credentials under their own names: COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword
@@ -49,7 +48,7 @@ class Settings(BaseSettings):
     db_password_from: str | None = None
 
     # Cohort: one per run, by id or by the Bunny query UUID that names its cohort_definition
-    cohort_table: str               # "schema.table", or "table" in the results schema
+    cohort_table: str               # "schema.table", or "table" in the CDM schema
     cohort_id: int | None = None
     cohort_uuid: str | None = None
     cohort_name: str | None = None  # default: cohort_<id or uuid>
@@ -98,7 +97,7 @@ class Settings(BaseSettings):
     def cohort_schema_table(self) -> tuple[str, str]:
         """The cohort table as (schema, table)."""
         parts = self.cohort_table.split(".")
-        return (parts[0], parts[1]) if len(parts) == 2 else (self.results_schema, parts[0])
+        return (parts[0], parts[1]) if len(parts) == 2 else (self.cdm_schema, parts[0])
 
 
 def load_settings(env_file: str | None = ".env", **overrides: object) -> Settings:
