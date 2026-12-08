@@ -153,13 +153,12 @@ class Omop:
 
 @pytest.fixture
 def engine(tmp_path):
-    """An empty OMOP database (cdm and results schemas) in a temporary DuckDB file.
+    """An empty OMOP database (cdm schema) in a temporary DuckDB file.
 
     A file rather than :memory:, so every pooled connection sees the same database."""
     engine = create_engine(f"duckdb:///{tmp_path / 'omop.duckdb'}")
     with engine.begin() as conn:
         conn.execute(CreateSchema("cdm"))
-        conn.execute(CreateSchema("results"))
         _metadata.create_all(conn)
     yield engine
     engine.dispose()
@@ -178,7 +177,6 @@ def settings(monkeypatch):
         "COHORTREPORTER_DB_USER": "postgres",
         "COHORTREPORTER_DB_PASSWORD": "secret",
         "COHORTREPORTER_CDM_SCHEMA": "cdm",
-        "COHORTREPORTER_RESULTS_SCHEMA": "results",
         "COHORTREPORTER_COHORT_TABLE": "cdm.cohort",
         "COHORTREPORTER_COHORT_ID": "1",
     }

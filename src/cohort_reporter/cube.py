@@ -8,10 +8,10 @@ Both are lazy queries: nothing runs until a cube executes them.
 from __future__ import annotations
 
 from sqlalchemy import (
+    CTE,
     Integer,
     Select,
     Subquery,
-    Table,
     case,
     cast,
     column,
@@ -30,7 +30,7 @@ MALE, FEMALE = 8507, 8532  # OMOP gender concepts
 NONE = "None"              # sex or age band not recorded (PatientProfiles' label)
 
 
-def people_query(working_cohort_table: Table, settings: Settings) -> Subquery:
+def people_query(working_cohort_table: CTE, settings: Settings) -> Subquery:
     """One row per cohort member: subject_id, index_date, sex, age at the index date, age_group,
     ethnicity.
 

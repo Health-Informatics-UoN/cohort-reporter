@@ -1,5 +1,6 @@
 import polars as pl
 import pytest
+from sqlalchemy import inspect
 
 from cohort_reporter import cli
 
@@ -63,4 +64,10 @@ def test_cohort_id_and_uuid_together_is_one_clear_error(run_env, monkeypatch, ca
     err = capsys.readouterr().err
     assert "set one of COHORTREPORTER_COHORT_ID or COHORTREPORTER_COHORT_UUID" in err
     assert "COHORTREPORTER_:" not in err
+
+
+def test_cube_writes_nothing_to_the_database(run_env, engine):
+    tables_before = inspect(engine).get_table_names(schema="cdm")
+    assert cli.main(RUN) == 0
+    assert inspect(engine).get_table_names(schema="cdm") == tables_before
     

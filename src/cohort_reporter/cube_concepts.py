@@ -18,20 +18,16 @@ from pathlib import Path
 
 import polars as pl
 from sqlalchemy import (
-    BigInteger,
-    Column,
+    CTE,
     Engine,
     Integer,
-    MetaData,
     Select,
     String,
     Subquery,
-    Table,
     and_,
     case,
     column,
     func,
-    insert,
     literal_column,
     select,
     table,
@@ -121,15 +117,14 @@ def events_query(settings: Settings) -> Select:
 
 
 def prepare_person_concepts_table(
-    engine: Engine, 
-    settings: Settings, 
-    people: Subquery, 
-    name: str = PERSON_CONCEPTS_TABLE
-) -> Table:
-    """One row per person, concept and window, saved in the results schema.
+    settings: Settings,
+    people: Subquery,
+    name: str = PERSON_CONCEPTS_TABLE,
+) -> CTE:
+    """One row per person, concept and window, as a CTE.
 
-    This is the expensive step (every event of every cohort member), so it is written once
-    and reused by the later queries, like the R version's compute().
+    This is the expensive step (every event of every cohort member). concepts_query refers to
+    it twice, so Postgres works it out once per run and keeps it in memory; nothing is written.
     """
     events = events_query(settings).subquery("events")
     index_date = people.c.index_date
@@ -159,27 +154,10 @@ def prepare_person_concepts_table(
         ).where(flags.c.recent == 1),
     )
 
-    person_concepts = Table(
-        name,
-        MetaData(),
-        Column("subject_id", BigInteger, nullable=False),
-        Column("domain", String, nullable=False),
-        Column("concept_id", Integer, nullable=False),
-        Column("time_window", String, nullable=False),
-        schema=settings.results_schema,
-    )
-    with engine.begin() as conn:  # one transaction: an error rolls everything back
-        person_concepts.drop(conn, checkfirst=True)
-        person_concepts.create(conn)
-        conn.execute(
-            insert(person_concepts).from_select(
-                ["subject_id", "domain", "concept_id", "time_window"], rows
-            )
-        )
-    return person_concepts
+    return rows.cte(name)
 
 
-def common_concepts_query(person_concepts: Table, people: Subquery) -> Subquery:
+def common_concepts_query(person_concepts: CTE, people: Subquery) -> Subquery:
     """Domain, window and concept held by at least concept_min_frequency of the cohort.
 
     The threshold is on the whole cohort, not per cell, so every cell lists the same concepts.
@@ -197,7 +175,7 @@ def common_concepts_query(person_concepts: Table, people: Subquery) -> Subquery:
 def concepts_query(
     settings: Settings, 
     people: Subquery, 
-    person_concepts: Table
+    person_concepts: CTE
 ) -> Select: 
     """Every cell x every common concept, with n_with_concept (0 if nobody) and the cell's n."""
     common = common_concepts_query(person_concepts, people)
@@ -241,11 +219,11 @@ def concepts_query(
 
 
 def build_cube_concepts(
-    engine: Engine, settings: Settings, working_cohort_table: Table, out_dir: str | Path
+    engine: Engine, settings: Settings, working_cohort_table: CTE, out_dir: str | Path
 ) -> pl.DataFrame:
-    """Build cube_concepts.csv from the prepared working cohort table."""
+    """Build cube_concepts.csv from the working cohort."""
     people = people_query(working_cohort_table, settings)
-    person_concepts = prepare_person_concepts_table(engine, settings, people)
+    person_concepts = prepare_person_concepts_table(settings, people)
 
     with engine.connect() as conn:
         rows = conn.execute(concepts_query(settings, people, person_concepts)).all()
@@ -270,3 +248,4 @@ def build_cube_concepts(
     out_dir.mkdir(parents=True, exist_ok=True)
     concepts.write_csv(out_dir / "cube_concepts.csv", quote_style="non_numeric")
     return concepts
+    
