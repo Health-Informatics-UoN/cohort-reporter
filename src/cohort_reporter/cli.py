@@ -1,4 +1,7 @@
-"""Command-line entry point: cohort-reporter cube --unsuppressed [options].
+"""Command-line entry point: cohort-reporter cube [--unsuppressed] [options].
+
+Small counts are suppressed and the rest rounded by default. --unsuppressed is a deliberate
+opt-out trusted settings; a typical TRE workflow would never egress it.
 
 Errors are printed as one line and give exit status 1. Set COHORTREPORTER_DEBUG=1 to get the
 full traceback instead.
@@ -20,10 +23,15 @@ from cohort_reporter.cube_demographics import build_cube_demographics
 DESCRIPTION = """\
 Counts the cohort's people per sex x age band x ethnicity cell, in the CDM database, and
 writes cube_demographics.csv (people and age sums per cell) and cube_concepts.csv (people
-with each common condition, procedure and drug, per cell). UNSUPPRESSED: proof of concept only.
+with each common condition, procedure and drug, per cell).
+
+As in Bunny, a count at or below
+COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD (default 10) is not written, and every other
+count and sum is rounded to the nearest multiple of COHORTREPORTER_ROUNDING_TARGET (default 10).
+--unsuppressed writes exact counts instead, for local development and trusted settings only.
 
 Settings come from the .env file (see .env.example). A real COHORTREPORTER_* environment
-variable overrides the file for one run, e.g. COHORTREPORTER_COHORT_NAME=test cohort-reporter cube ..."""
+variable overrides the file for one run, e.g. COHORTREPORTER_COHORT_NAME=test cohort-reporter cube"""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,7 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     cube.add_argument(
         "--unsuppressed",
         action="store_true",
-        help="required: confirms you want counts with no small-cell suppression",
+        help="write exact counts and sums, with no suppression or rounding "
+        "(local development and trusted settings only)",
     )
     cube.add_argument("--env-file", default=".env", help="settings file (default: .env)")
     return parser
@@ -48,20 +57,32 @@ def build_parser() -> argparse.ArgumentParser:
 def run_cube(args: argparse.Namespace) -> None:
     # --env-file "" means environment variables only
     settings = load_settings(env_file=args.env_file or None)
+    if args.unsuppressed:
+        threshold, rounding_target, policy = 0, 0, "UNSUPPRESSED"
+    else:
+        threshold = settings.low_number_suppression_threshold
+        rounding_target = settings.rounding_target
+        policy = f"counts <= {threshold} suppressed, rounded to {rounding_target}"
     out_dir = settings.output_dir
 
     engine = create_db_engine(settings)
     try:
         working_cohort_table = prepare_cohort_table(engine, settings)
-        cells = build_cube_demographics(engine, settings, working_cohort_table, out_dir)
-        concepts = build_cube_concepts(engine, settings, working_cohort_table, out_dir)
+        cells = build_cube_demographics(
+            engine, settings, working_cohort_table, out_dir,
+            threshold=threshold, rounding_target=rounding_target,
+        )
+        concepts = build_cube_concepts(
+            engine, settings, working_cohort_table, out_dir,
+            threshold=threshold, rounding_target=rounding_target,
+        )
     finally:
         engine.dispose()
 
     pairs = concepts.select("domain", "window", "concept_id").n_unique()
     print(
         f"== Cube: {cells.height} cells, {cells['n'].sum()} people; {pairs} concept/window pairs "
-        f"-> {out_dir} (UNSUPPRESSED)"
+        f"-> {out_dir} ({policy})"
     )
 
 
@@ -79,8 +100,6 @@ def format_validation_error(err: ValidationError) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "cube" and not args.unsuppressed:
-        parser.error("cube writes UNSUPPRESSED counts; rerun with --unsuppressed to confirm")
 
     try:
         run_cube(args)
@@ -95,4 +114,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-    
