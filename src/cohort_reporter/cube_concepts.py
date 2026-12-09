@@ -3,13 +3,20 @@
 A record counts in "Any time before" if it started on or before the index date, and in "Last
 year" if it also ended within ANALYSIS.recent_window_days before it. Conditions and procedures
 are single-day records; drug exposures run from start to end. Concepts held by at least
-ANALYSIS.concept_min_frequency of the cohort are kept, and every cell gets a row for each of
-them (0 if nobody in the cell has it), so in any slice prevalence = SUM(n_with_concept) / SUM(n).
+ANALYSIS.concept_min_frequency of the cohort are candidates.
+
+A cell x concept count at or below the threshold is not written, and the others are rounded to
+the rounding target. Both happen in the SQL (a HAVING on the exact count, and round_to in the
+SELECT), so small counts never leave the database.
+
+There is no n column: a cell's size is in cube_demographics.csv. For prevalence in any slice,
+sum n_with_concept over the slice here, sum n over the same slice in cube_demographics.csv, and
+divide. Don't join row by row and sum n from the joined rows: cells with no released count for
+the concept have no row here, so their people would be left out of the denominator.
 
 The windows overlap ("Last year" is inside "Any time before"), so never sum across windows.
 
-Everything runs in the database; only the finished rows (cells x concepts) are loaded.
-UNSUPPRESSED: proof of concept only.
+Everything runs in the database; only the released rows are loaded.
 """
 
 from __future__ import annotations
@@ -31,12 +38,11 @@ from sqlalchemy import (
     literal_column,
     select,
     table,
-    true,
     union_all,
 )
 
 from cohort_reporter.config import ANALYSIS, Settings
-from cohort_reporter.cube import CUBE_DIMS, cells_query, people_query
+from cohort_reporter.cube import CUBE_DIMS, people_query, round_to
 
 ANY_TIME = "Any time before"
 LAST_YEAR = "Last year"
@@ -46,7 +52,7 @@ PERSON_CONCEPTS_TABLE = "cr_cohort_concepts"
 CONCEPT_KEYS = ["domain", "time_window", "concept_id"]
 CONCEPT_COLUMNS = [
     "cohort_name", *CUBE_DIMS,
-    "domain", "window", "concept_id", "concept_name", "n_with_concept", "n",
+    "domain", "window", "concept_id", "concept_name", "n_with_concept",
 ]
 
 
@@ -60,35 +66,35 @@ def _days(n: int):
     return literal_column(str(int(n)), Integer)
 
 
-def events_query(settings: Settings) -> Select: 
+def events_query(settings: Settings) -> Select:
     """Every clinical event as person_id, domain, concept_id, start_date, end_date.
 
     To add a domain, add another SELECT to the union.
     """
-    cdm = settings.cdm_schema 
+    cdm = settings.cdm_schema
     condition = table(
-        "condition_occurrence", 
-        column("person_id"), 
-        column("condition_concept_id"), 
-        column("condition_start_date"), 
-        schema=cdm 
+        "condition_occurrence",
+        column("person_id"),
+        column("condition_concept_id"),
+        column("condition_start_date"),
+        schema=cdm,
     )
     procedure = table(
-        "procedure_occurrence", 
-        column("person_id"), 
-        column("procedure_concept_id"), 
-        column("procedure_date"), 
-        schema=cdm 
+        "procedure_occurrence",
+        column("person_id"),
+        column("procedure_concept_id"),
+        column("procedure_date"),
+        schema=cdm,
     )
     drug = table(
         "drug_exposure",
-        column("person_id"), 
+        column("person_id"),
         column("drug_concept_id"),
-        column("drug_exposure_start_date"), 
+        column("drug_exposure_start_date"),
         column("drug_exposure_end_date"),
         schema=cdm,
     )
-    # This return statement stacks the tables via row-wise binding (vertically) 
+    # This return statement stacks the tables via row-wise binding (vertically)
     return union_all(
         select(
             condition.c.person_id,
@@ -157,10 +163,13 @@ def prepare_person_concepts_table(
     return rows.cte(name)
 
 
-def common_concepts_query(person_concepts: CTE, people: Subquery) -> Subquery:
-    """Domain, window and concept held by at least concept_min_frequency of the cohort.
+def common_concepts_query(person_concepts: CTE, people: Subquery, *, threshold: int) -> Subquery:
+    """Domain, window and concept held by at least concept_min_frequency of the cohort, and by
+    more than threshold people.
 
-    The threshold is on the whole cohort, not per cell, so every cell lists the same concepts.
+    The second condition is only a shortcut: no cell holds more people than the whole cohort,
+    so a concept at or below the threshold overall can't be released in any cell, and is dropped
+    before the expensive join.
     """
     cohort_size = select(func.count()).select_from(people).scalar_subquery().correlate(None)
     keys = [person_concepts.c[k] for k in CONCEPT_KEYS]
@@ -168,65 +177,70 @@ def common_concepts_query(person_concepts: CTE, people: Subquery) -> Subquery:
         select(*keys)
         .group_by(*keys)
         .having(func.count() >= ANALYSIS.concept_min_frequency * cohort_size)
+        .having(func.count() > threshold)
         .subquery("common")
     )
 
 
 def concepts_query(
-    settings: Settings, 
-    people: Subquery, 
-    person_concepts: CTE
-) -> Select: 
-    """Every cell x every common concept, with n_with_concept (0 if nobody) and the cell's n."""
-    common = common_concepts_query(person_concepts, people)
+    settings: Settings,
+    people: Subquery,
+    person_concepts: CTE,
+    *,
+    threshold: int,
+    rounding_target: int,
+) -> Select:
+    """n_with_concept per cell and common concept, with the concept's name: only counts above
+    threshold, rounded to rounding_target."""
+    common = common_concepts_query(person_concepts, people, threshold=threshold)
     concept = table(
-        "concept", 
-        column("concept_id"), 
-        column("concept_name"), 
-        schema=settings.cdm_schema
-    )
-    concept_list = (
-        select(*common.c, concept.c.concept_name)
-        .select_from(common.outerjoin(concept, concept.c.concept_id == common.c.concept_id))
-        .subquery("concept_list")
+        "concept",
+        column("concept_id"),
+        column("concept_name"),
+        schema=settings.cdm_schema,
     )
 
     dims = [people.c[d] for d in CUBE_DIMS]
     keys = [person_concepts.c[k] for k in CONCEPT_KEYS]
+    n_with_concept = func.count(person_concepts.c.subject_id.distinct())
     counts = (
-        select(*dims, *keys, func.count(person_concepts.c.subject_id.distinct()).label("n_with_concept"))
+        select(*dims, *keys, round_to(n_with_concept, rounding_target).label("n_with_concept"))
         .select_from(
             person_concepts.join(people, people.c.subject_id == person_concepts.c.subject_id).join(
                 common, and_(*[common.c[k] == person_concepts.c[k] for k in CONCEPT_KEYS])
             )
         )
         .group_by(*dims, *keys)
+        .having(n_with_concept > threshold)  # the exact count, not the rounded one
         .subquery("counts")
     )
 
-    cells = cells_query(people).subquery("cells")
-    same_cell = [counts.c[d] == cells.c[d] for d in CUBE_DIMS]
-    same_concept = [counts.c[k] == concept_list.c[k] for k in CONCEPT_KEYS]
     return select(
-        *[cells.c[d] for d in CUBE_DIMS],
-        *[concept_list.c[k] for k in CONCEPT_KEYS],
-        concept_list.c.concept_name,
-        func.coalesce(counts.c.n_with_concept, 0).label("n_with_concept"),
-        cells.c.n,
-    ).select_from(
-        cells.join(concept_list, true()).outerjoin(counts, and_(*same_cell, *same_concept))
-    )
+        *[counts.c[d] for d in CUBE_DIMS],
+        *[counts.c[k] for k in CONCEPT_KEYS],
+        concept.c.concept_name,
+        counts.c.n_with_concept,
+    ).select_from(counts.outerjoin(concept, concept.c.concept_id == counts.c.concept_id))
 
 
 def build_cube_concepts(
-    engine: Engine, settings: Settings, working_cohort_table: CTE, out_dir: str | Path
+    engine: Engine,
+    settings: Settings,
+    working_cohort_table: CTE,
+    out_dir: str | Path,
+    *,
+    threshold: int,
+    rounding_target: int,
 ) -> pl.DataFrame:
     """Build cube_concepts.csv from the working cohort."""
     people = people_query(working_cohort_table, settings)
     person_concepts = prepare_person_concepts_table(settings, people)
 
     with engine.connect() as conn:
-        rows = conn.execute(concepts_query(settings, people, person_concepts)).all()
+        query = concepts_query(
+            settings, people, person_concepts, threshold=threshold, rounding_target=rounding_target
+        )
+        rows = conn.execute(query).all()
 
     concepts = (
         pl.DataFrame(
@@ -234,7 +248,7 @@ def build_cube_concepts(
             schema={
                 "sex": pl.String, "age_group": pl.String, "ethnicity": pl.String,
                 "domain": pl.String, "time_window": pl.String, "concept_id": pl.Int64,
-                "concept_name": pl.String, "n_with_concept": pl.Int64, "n": pl.Int64,
+                "concept_name": pl.String, "n_with_concept": pl.Int64,
             },
             orient="row",
         )

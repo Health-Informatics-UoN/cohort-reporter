@@ -4,7 +4,8 @@ Each row holds n (people), sum_age and sum_age_sq, so any roll-up is a SUM over 
 mean and SD of age can be rebuilt for any slice. Everything up to the cells runs in the
 database; only the cells (a few dozen rows) are loaded into Python.
 
-UNSUPPRESSED: proof of concept only. Small cells are not hidden.
+A cell with n at or below the threshold is not written, and n and both sums are rounded to the
+rounding target. Both happen in the SQL (cells_query), so small cells never leave the database.
 """
 
 from __future__ import annotations
@@ -21,13 +22,20 @@ DEMOGRAPHICS_COLUMNS = ["cohort_name", *CUBE_DIMS, "n", "sum_age", "sum_age_sq"]
 
 
 def build_cube_demographics(
-    engine: Engine, settings: Settings, working_cohort_table: CTE, out_dir: str | Path
+    engine: Engine,
+    settings: Settings,
+    working_cohort_table: CTE,
+    out_dir: str | Path,
+    *,
+    threshold: int,
+    rounding_target: int,
 ) -> pl.DataFrame:
-    """Build cube_demographics.csv from the prepared working cohort table."""
-    query = cells_query(people_query(working_cohort_table, settings))
+    """Build cube_demographics.csv from the working cohort."""
+    people = people_query(working_cohort_table, settings)
+    query = cells_query(people, threshold=threshold, rounding_target=rounding_target)
 
     with engine.connect() as conn:
-        rows = conn.execute(query).all()  # the cells: the only rows that leave the database
+        rows = conn.execute(query).all()  # the released cells: the only rows that leave the database
 
     cells = (
         pl.DataFrame(

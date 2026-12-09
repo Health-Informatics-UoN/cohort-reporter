@@ -1,3 +1,8 @@
+"""cube_concepts.csv's counting logic, with exact counts (--unsuppressed).
+
+Suppression and rounding are tested in test_small_counts.py.
+"""
+
 import polars as pl
 import pytest
 
@@ -5,6 +10,9 @@ from cohort_reporter import cube_concepts
 from cohort_reporter.cohort_source import prepare_cohort_table
 from cohort_reporter.config import Analysis
 from cohort_reporter.cube_concepts import ANY_TIME, CONCEPT_COLUMNS, LAST_YEAR, build_cube_concepts
+from cohort_reporter.cube_demographics import build_cube_demographics
+
+EXACT = {"threshold": 0, "rounding_target": 0}  # as cube --unsuppressed
 
 MALE, FEMALE = 8507, 8532
 WHITE, ASIAN = 8527, 8515
@@ -41,7 +49,9 @@ def people(omop):
 
 
 def build(engine, settings, tmp_path) -> pl.DataFrame:
-    return build_cube_concepts(engine, settings, prepare_cohort_table(engine, settings), tmp_path)
+    return build_cube_concepts(
+        engine, settings, prepare_cohort_table(engine, settings), tmp_path, **EXACT
+    )
 
 
 def counts(concepts: pl.DataFrame) -> dict[tuple, int]:
@@ -56,25 +66,28 @@ def test_people_per_cell_concept_and_window(engine, settings, tmp_path):
     c = counts(build(engine, settings, tmp_path))
     assert c[(F, "condition", ANY_TIME, ASTHMA)] == 1
     assert c[(M, "condition", ANY_TIME, ASTHMA)] == 1
-    assert c[(F, "condition", LAST_YEAR, ASTHMA)] == 0       # person 1's was in 2005
+    assert (F, "condition", LAST_YEAR, ASTHMA) not in c        # person 1's was in 2005
     assert c[(M, "condition", LAST_YEAR, ASTHMA)] == 1
     assert c[(F, "procedure", LAST_YEAR, APPENDECTOMY)] == 1  # index date counts
     assert c[(M, "drug", LAST_YEAR, ASPIRIN)] == 1            # exposure ended within the year
-    assert c[(F, "drug", ANY_TIME, ASPIRIN)] == 0             # started after the index date
+    assert (F, "drug", ANY_TIME, ASPIRIN) not in c             # started after the index date
 
 
-def test_every_cell_has_every_concept(engine, settings, tmp_path):
+def test_only_counts_above_zero_are_written(engine, settings, tmp_path):
     concepts = build(engine, settings, tmp_path)
-    assert concepts.height == 2 * 6                           # 2 cells x 6 concept/window pairs
-    assert set(concepts["n"].to_list()) == {2}                # each cell's n, on every row
+    assert concepts["n_with_concept"].min() == 1
+    assert "n" not in concepts.columns                        # cell sizes: cube_demographics.csv
     assert 0 not in concepts["concept_id"].to_list()          # unmapped records never appear
 
 
-def test_prevalence_rolls_up_by_summing(engine, settings, tmp_path):
-    asthma = build(engine, settings, tmp_path).filter(
+def test_prevalence_from_both_cubes(engine, settings, tmp_path):
+    # Sum each cube over the same slice (here: the whole cohort), then divide
+    cohort = prepare_cohort_table(engine, settings)
+    cells = build_cube_demographics(engine, settings, cohort, tmp_path, **EXACT)
+    asthma = build_cube_concepts(engine, settings, cohort, tmp_path, **EXACT).filter(
         (pl.col("concept_id") == ASTHMA) & (pl.col("window") == ANY_TIME)
     )
-    assert asthma["n_with_concept"].sum() / asthma["n"].sum() == 2 / 4
+    assert asthma["n_with_concept"].sum() / cells["n"].sum() == 2 / 4
 
 
 def test_rare_concepts_are_dropped(engine, settings, tmp_path, monkeypatch):
