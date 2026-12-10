@@ -3,7 +3,9 @@
 Settings: every variable starts with COHORTREPORTER_. Real environment variables take priority
 over .env, and arguments passed to load_settings() over both. A DB_* setting can instead point
 at another environment variable (COHORTREPORTER_DB_USER_FROM=postgresUsername); a pointer beats
-every other source.
+every other source. The disclosure policy (low-number suppression threshold and rounding
+target) is a setting: as in Bunny, it belongs to each site's data governance, not to the
+analysis.
 
 ANALYSIS: fixed in code and identical at every site, so cubes from different sites can be added
 together. It is a plain BaseModel, so nothing in the environment can change it; changing it is
@@ -46,6 +48,13 @@ class Settings(BaseSettings):
     db_name_from: str | None = None
     db_user_from: str | None = None
     db_password_from: str | None = None
+
+    # Disclosure control, applied unless `cube --unsuppressed`. Named after Bunny's
+    # LOW_NUMBER_SUPPRESSION_THRESHOLD and ROUNDING_TARGET, with the same defaults.
+    # A count at or below the threshold is not released; released counts and sums are rounded
+    # to the nearest multiple of the target (0: not rounded).
+    low_number_suppression_threshold: int = Field(default=10, ge=0)
+    rounding_target: int = Field(default=10, ge=0)
 
     # Cohort: one per run, by id or by the Bunny query UUID that names its cohort_definition
     cohort_table: str               # "schema.table", or "table" in the CDM schema

@@ -4,7 +4,8 @@ from sqlalchemy import inspect
 
 from cohort_reporter import cli
 
-RUN = ["cube", "--unsuppressed", "--env-file", ""]  # settings from the test environment only
+RUN = ["cube", "--env-file", ""]  # settings from the test environment only
+RUN_UNSUPPRESSED = [*RUN, "--unsuppressed"]
 
 
 @pytest.fixture(autouse=True)
@@ -26,21 +27,34 @@ def run_env(settings, engine, tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_requires_unsuppressed(settings):
-    with pytest.raises(SystemExit) as exit_:
-        cli.main(["cube"])
-    assert exit_.value.code == 2  # argparse usage error
-
-
-def test_cube_writes_csv(run_env, capsys):
+def test_obfuscates_by_default(run_env, capsys):
+    # Two cells of one person each: both at or below the threshold, so nothing is released
     assert cli.main(RUN) == 0
+    assert pl.read_csv(run_env / "cube_demographics.csv").height == 0
+    out = capsys.readouterr().out
+    assert "0 cells, 0 people" in out
+    assert "(counts <= 10 suppressed, rounded to 10)" in out
+
+
+def test_policy_comes_from_settings(run_env, monkeypatch, capsys):
+    monkeypatch.setenv("COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD", "0")
+    monkeypatch.setenv("COHORTREPORTER_ROUNDING_TARGET", "5")
+    assert cli.main(RUN) == 0
+    assert pl.read_csv(run_env / "cube_demographics.csv")["n"].to_list() == [0, 0]  # 1 -> 0
+    assert "(counts <= 0 suppressed, rounded to 5)" in capsys.readouterr().out
+
+
+def test_unsuppressed_writes_exact_counts_and_says_so(run_env, capsys):
+    assert cli.main(RUN_UNSUPPRESSED) == 0
     assert pl.read_csv(run_env / "cube_demographics.csv")["n"].sum() == 2
-    assert "2 cells, 2 people" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "2 cells, 2 people" in out
+    assert "(UNSUPPRESSED)" in out
 
 
 def test_environment_variable_overrides_for_one_run(run_env, monkeypatch):
     monkeypatch.setenv("COHORTREPORTER_COHORT_NAME", "hepatitis_b")
-    cli.main(RUN)
+    cli.main(RUN_UNSUPPRESSED)
     csv = pl.read_csv(run_env / "cube_demographics.csv")
     assert csv["cohort_name"].unique().to_list() == ["hepatitis_b"]
 
@@ -56,7 +70,6 @@ def test_invalid_settings_name_the_variable(run_env, monkeypatch, capsys):
     assert cli.main(RUN) == 1
     assert "COHORTREPORTER_DB_NAME" in capsys.readouterr().err
     
-
 
 def test_cohort_id_and_uuid_together_is_one_clear_error(run_env, monkeypatch, capsys):
     monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", "abc-123")  # COHORT_ID is also set
