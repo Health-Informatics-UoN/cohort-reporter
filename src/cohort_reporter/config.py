@@ -51,7 +51,7 @@ class Settings(BaseSettings):
 
     # Disclosure control, applied unless `cube --unsuppressed`. Named after Bunny's
     # LOW_NUMBER_SUPPRESSION_THRESHOLD and ROUNDING_TARGET, with the same defaults.
-    # A count at or below the threshold is not released; released counts and sums are rounded
+    # A count below the threshold is not released; released counts and sums are rounded
     # to the nearest multiple of the target (0: not rounded).
     low_number_suppression_threshold: int = Field(default=10, ge=0)
     rounding_target: int = Field(default=10, ge=0)
