@@ -4,7 +4,7 @@ Each row holds n (people), sum_age and sum_age_sq, so any roll-up is a SUM over 
 mean and SD of age can be rebuilt for any slice. Everything up to the cells runs in the
 database; only the cells (a few dozen rows) are loaded into Python.
 
-A cell with n at or below the threshold is not written, and n and both sums are rounded to the
+A cell with n below the threshold is not written, and n and both sums are rounded to the
 rounding target. Both happen in the SQL (cells_query), so small cells never leave the database.
 """
 

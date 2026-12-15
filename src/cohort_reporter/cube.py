@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from sqlalchemy import (
     CTE,
+    BigInteger,
     Integer,
     Select,
     Subquery,
@@ -22,7 +23,6 @@ from sqlalchemy import (
     column,
     extract,
     func,
-    literal_column,
     select,
     table,
 )
@@ -97,21 +97,16 @@ def people_query(working_cohort_table: CTE, settings: Settings) -> Subquery:
 
 
 def round_to(value, target: int):
-    """value rounded to the nearest multiple of target, halves to the even multiple as Bunny's
-    rounding() does (15 -> 20, 25 -> 20 for a target of 10). A target of 0 or 1 leaves it as is.
+    """value rounded to the nearest multiple of target with the database's own round(), as all of
+    Bunny's solvers do: round(value / target, 0) * target. On Postgres, halves go away from zero
+    (15 -> 20, 25 -> 30). A target of 0 leaves the value as it is.
 
-    Integer arithmetic only: Postgres and DuckDB disagree on integer division, but not on %.
+    SQLAlchemy 2 writes / as true division (value / CAST(target AS NUMERIC) on Postgres), so
+    integer division never truncates first. The result is cast back to a whole number.
     """
-    if target <= 1:
+    if target <= 0:
         return value
-    t = literal_column(str(int(target)), Integer)
-    lower = value - value % t
-    return case(
-        (value % t * 2 < t, lower),
-        (value % t * 2 > t, lower + t),
-        (lower % (t * 2) == 0, lower),  # a half: whichever of lower, lower + t is even
-        else_=lower + t,
-    )
+    return cast(func.round(value / target, 0) * target, BigInteger)
 
 
 def cells_query(people: Subquery, *, threshold: int, rounding_target: int) -> Select:
@@ -127,6 +122,5 @@ def cells_query(people: Subquery, *, threshold: int, rounding_target: int) -> Se
             round_to(func.sum(people.c.age * people.c.age), rounding_target).label("sum_age_sq"),
         )
         .group_by(*dims)
-        .having(n > threshold)  # the exact count, not the rounded one
+        .having(n >= threshold)  # the exact count, not the rounded one
     )
-    

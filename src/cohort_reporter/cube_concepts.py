@@ -5,7 +5,7 @@ year" if it also ended within ANALYSIS.recent_window_days before it. Conditions 
 are single-day records; drug exposures run from start to end. Concepts held by at least
 ANALYSIS.concept_min_frequency of the cohort are candidates.
 
-A cell x concept count at or below the threshold is not written, and the others are rounded to
+A cell x concept count below the threshold is not written, and the others are rounded to
 the rounding target. Both happen in the SQL (a HAVING on the exact count, and round_to in the
 SELECT), so small counts never leave the database.
 
@@ -165,10 +165,10 @@ def prepare_person_concepts_table(
 
 def common_concepts_query(person_concepts: CTE, people: Subquery, *, threshold: int) -> Subquery:
     """Domain, window and concept held by at least concept_min_frequency of the cohort, and by
-    more than threshold people.
+    at least threshold people.
 
     The second condition is only a shortcut: no cell holds more people than the whole cohort,
-    so a concept at or below the threshold overall can't be released in any cell, and is dropped
+    so a concept below the threshold overall can't be released in any cell, and is dropped
     before the expensive join.
     """
     cohort_size = select(func.count()).select_from(people).scalar_subquery().correlate(None)
@@ -177,7 +177,7 @@ def common_concepts_query(person_concepts: CTE, people: Subquery, *, threshold: 
         select(*keys)
         .group_by(*keys)
         .having(func.count() >= ANALYSIS.concept_min_frequency * cohort_size)
-        .having(func.count() > threshold)
+        .having(func.count() >= threshold)
         .subquery("common")
     )
 
@@ -211,7 +211,7 @@ def concepts_query(
             )
         )
         .group_by(*dims, *keys)
-        .having(n_with_concept > threshold)  # the exact count, not the rounded one
+        .having(n_with_concept >= threshold)  # the exact count, not the rounded one; >= as in Bunny
         .subquery("counts")
     )
 
