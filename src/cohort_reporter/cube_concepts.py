@@ -190,8 +190,8 @@ def concepts_query(
     threshold: int,
     rounding_target: int,
 ) -> Select:
-    """n_with_concept per cell and common concept, with the concept's name: only counts above
-    threshold, rounded to rounding_target."""
+    """n_with_concept per cell and common concept, with the concept's name: only counts of at
+    least threshold, rounded to rounding_target."""
     common = common_concepts_query(person_concepts, people, threshold=threshold)
     concept = table(
         "concept",
