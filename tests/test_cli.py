@@ -28,12 +28,12 @@ def run_env(settings, engine, tmp_path, monkeypatch):
 
 
 def test_obfuscates_by_default(run_env, capsys):
-    # Two cells of one person each: both at or below the threshold, so nothing is released
+    # Two cells of one person each: both below the threshold, so nothing is released
     assert cli.main(RUN) == 0
     assert pl.read_csv(run_env / "cube_demographics.csv").height == 0
     out = capsys.readouterr().out
     assert "0 cells, 0 people" in out
-    assert "(counts <= 10 suppressed, rounded to 10)" in out
+    assert "(counts below 10 suppressed, rounded to 10)" in out
 
 
 def test_policy_comes_from_settings(run_env, monkeypatch, capsys):
@@ -41,7 +41,7 @@ def test_policy_comes_from_settings(run_env, monkeypatch, capsys):
     monkeypatch.setenv("COHORTREPORTER_ROUNDING_TARGET", "5")
     assert cli.main(RUN) == 0
     assert pl.read_csv(run_env / "cube_demographics.csv")["n"].to_list() == [0, 0]  # 1 -> 0
-    assert "(counts <= 0 suppressed, rounded to 5)" in capsys.readouterr().out
+    assert "(counts below 0 suppressed, rounded to 5)" in capsys.readouterr().out
 
 
 def test_unsuppressed_writes_exact_counts_and_says_so(run_env, capsys):
@@ -70,6 +70,7 @@ def test_invalid_settings_name_the_variable(run_env, monkeypatch, capsys):
     assert cli.main(RUN) == 1
     assert "COHORTREPORTER_DB_NAME" in capsys.readouterr().err
     
+
 
 def test_cohort_id_and_uuid_together_is_one_clear_error(run_env, monkeypatch, capsys):
     monkeypatch.setenv("COHORTREPORTER_COHORT_UUID", "abc-123")  # COHORT_ID is also set

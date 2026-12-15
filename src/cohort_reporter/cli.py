@@ -1,7 +1,7 @@
 """Command-line entry point: cohort-reporter cube [--unsuppressed] [options].
 
 Small counts are suppressed and the rest rounded by default. --unsuppressed is a deliberate
-opt-out trusted settings; a typical TRE workflow would never egress it.
+opt-out for local development and trusted settings; a TRE workflow never passes it.
 
 Errors are printed as one line and give exit status 1. Set COHORTREPORTER_DEBUG=1 to get the
 full traceback instead.
@@ -25,7 +25,7 @@ Counts the cohort's people per sex x age band x ethnicity cell, in the CDM datab
 writes cube_demographics.csv (people and age sums per cell) and cube_concepts.csv (people
 with each common condition, procedure and drug, per cell).
 
-As in Bunny, a count at or below
+As in Bunny, a count below
 COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD (default 10) is not written, and every other
 count and sum is rounded to the nearest multiple of COHORTREPORTER_ROUNDING_TARGET (default 10).
 --unsuppressed writes exact counts instead, for local development and trusted settings only.
@@ -62,7 +62,7 @@ def run_cube(args: argparse.Namespace) -> None:
     else:
         threshold = settings.low_number_suppression_threshold
         rounding_target = settings.rounding_target
-        policy = f"counts <= {threshold} suppressed, rounded to {rounding_target}"
+        policy = f"counts below {threshold} suppressed, rounded to {rounding_target}"
     out_dir = settings.output_dir
 
     engine = create_db_engine(settings)
@@ -114,3 +114,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+    

@@ -1,4 +1,4 @@
-"""Suppression (HAVING count > threshold) and rounding (round_to), in both cubes."""
+"""Suppression (HAVING count >= threshold, as in Bunny) and rounding (round_to), in both cubes."""
 
 import pytest
 from sqlalchemy import BigInteger, Column, MetaData, Table, insert, select
@@ -23,13 +23,13 @@ WHITE, ASIAN = 8527, 8515
 ASTHMA, APPENDECTOMY, ASPIRIN = 100, 200, 300
 
 F, M, S = ("Female", "18-49", "White"), ("Male", "0-17", "Asian"), ("None", "65+", "Unknown")
-F_IDS, M_IDS, S_IDS = range(1, 26), range(101, 112), range(201, 211)  # 25, 11 and 10 people
+F_IDS, M_IDS, S_IDS = range(1, 26), range(101, 111), range(201, 210)  # 25, 10 and 9 people
 F_AGES = [20 + i % 10 for i in F_IDS]                                   # 20 to 29
 
 
-def bunny_rounding(value: int, nearest: int = 10) -> int:
-    """Bunny's rounding(): Python's round(), so halves go to the even multiple."""
-    return nearest * round(value / nearest)
+def half_up(value: int, nearest: int = 10) -> int:
+    """Nearest multiple, halves away from zero: what Postgres's round() and Bunny's SQL give."""
+    return nearest * ((value + nearest // 2) // nearest)
 
 
 # ---- round_to on its own -------------------------------------------------------------------
@@ -51,13 +51,13 @@ def rounded(engine, numbers, target) -> dict[int, int]:
 
 
 @pytest.mark.parametrize("target", [2, 3, 5, 7, 10, 20])
-def test_round_to_matches_bunny(engine, numbers, target):
-    assert rounded(engine, numbers, target) == {n: bunny_rounding(n, target) for n in range(201)}
+def test_round_to_is_the_nearest_multiple(engine, numbers, target):
+    assert rounded(engine, numbers, target) == {n: half_up(n, target) for n in range(201)}
 
 
-def test_halves_go_to_the_even_multiple(engine, numbers):
+def test_halves_go_away_from_zero_as_in_bunny(engine, numbers):
     r = rounded(engine, numbers, 10)
-    assert [r[n] for n in (11, 14, 15, 25, 35, 45)] == [10, 10, 20, 20, 40, 40]
+    assert [r[n] for n in (11, 14, 15, 25, 35, 45)] == [10, 10, 20, 30, 40, 50]
 
 
 @pytest.mark.parametrize("target", [0, 1])
@@ -88,9 +88,9 @@ def people(omop):
     omop.concept(ASPIRIN, "Aspirin")
     for i in (*range(1, 16), *range(101, 105)):  # 15 in F, 4 in M: 19 in the cohort
         omop.condition(i, ASTHMA, "2010-06-01")
-    for i in range(1, 12):                       # 11 in F
+    for i in range(1, 11):                       # 10 in F: at the threshold
         omop.drug(i, ASPIRIN, "2010-01-01", "2010-02-01")
-    for i in range(1, 11):                       # 10 in F, and 10 in the cohort
+    for i in range(1, 10):                       # 9 in F, and 9 in the cohort
         omop.procedure(i, APPENDECTOMY, "2010-12-31")
 
 
@@ -117,30 +117,30 @@ def concepts(engine, settings, tmp_path, rules) -> dict[tuple, int]:
 
 def test_demographics_suppressed_and_rounded(engine, settings, tmp_path):
     sum_age, sum_age_sq = sum(F_AGES), sum(a * a for a in F_AGES)
-    assert sum_age == 605                                # a half: released as 600
+    assert sum_age == 605                                # a half: released as 610
     assert demographics(engine, settings, tmp_path, DEFAULTS) == {
-        F: (20, bunny_rounding(sum_age), bunny_rounding(sum_age_sq)),  # n = 25: a half, to 20
-        M: (10, 110, 1100),                                           # n = 11: released as 10
-        # S (n = 10, at the threshold) is not released
+        F: (30, half_up(sum_age), half_up(sum_age_sq)),  # n = 25: a half, up to 30
+        M: (10, 100, 1000),                              # n = 10: at the threshold, released
+        # S (n = 9, below the threshold) is not released
     }
 
 
 def test_demographics_exact(engine, settings, tmp_path):
     assert demographics(engine, settings, tmp_path, EXACT) == {
         F: (25, sum(F_AGES), sum(a * a for a in F_AGES)),
-        M: (11, 110, 1100),
-        S: (10, 700, 49000),
+        M: (10, 100, 1000),
+        S: (9, 630, 44100),
     }
 
 
 def test_concepts_suppressed_and_rounded(engine, settings, tmp_path):
     assert concepts(engine, settings, tmp_path, DEFAULTS) == {
-        (F, "condition", ANY_TIME, ASTHMA): 20,   # 15: a half, to 20
+        (F, "condition", ANY_TIME, ASTHMA): 20,   # 15: a half, up to 20
         (F, "condition", LAST_YEAR, ASTHMA): 20,
-        (F, "drug", ANY_TIME, ASPIRIN): 10,       # 11: released as 10
+        (F, "drug", ANY_TIME, ASPIRIN): 10,       # 10: at the threshold, released
         (F, "drug", LAST_YEAR, ASPIRIN): 10,
         # M's asthma (4) is suppressed in its cell although 19 have it in the cohort;
-        # appendectomy (10) is at the threshold, so it is not released anywhere
+        # appendectomy (9) is below the threshold, so it is not released anywhere
     }
 
 
@@ -148,12 +148,12 @@ def test_concepts_exact(engine, settings, tmp_path):
     c = concepts(engine, settings, tmp_path, EXACT)
     assert c[(F, "condition", ANY_TIME, ASTHMA)] == 15
     assert c[(M, "condition", ANY_TIME, ASTHMA)] == 4
-    assert c[(F, "drug", ANY_TIME, ASPIRIN)] == 11
-    assert c[(F, "procedure", ANY_TIME, APPENDECTOMY)] == 10
+    assert c[(F, "drug", ANY_TIME, ASPIRIN)] == 10
+    assert c[(F, "procedure", ANY_TIME, APPENDECTOMY)] == 9
     assert min(c.values()) > 0
 
 
-def test_concepts_at_or_below_the_threshold_in_the_cohort_are_dropped_early(engine, settings):
+def test_concepts_below_the_threshold_in_the_cohort_are_dropped_early(engine, settings):
     people = people_query(prepare_cohort_table(engine, settings), settings)
     person_concepts = prepare_person_concepts_table(settings, people)
 
@@ -174,3 +174,4 @@ def test_small_counts_are_dropped_in_the_sql(engine, settings):
         concepts_query(settings, people, person_concepts, **DEFAULTS),
     ):
         assert "HAVING count(DISTINCT" in str(query.compile(engine))
+        

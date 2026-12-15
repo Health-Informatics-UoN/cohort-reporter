@@ -4,7 +4,7 @@
 
 A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, …) can slice the cube by sex, age band and ethnicity, with no further processing.
 
-> **Proof of concept: the output is unsuppressed.** Small cells are not hidden, so for finely-grained cube dimensions the CSV could potentially identify people. Whether this is acceptable to be egressed to a trusted central aggregator TRE is a design decision for CoFind. For the POC, the `cube` subcommand currently refuses to run without `--unsuppressed`.
+> **Counts are obfuscated by default, as Bunny's are.** A count at or below the low-number threshold is not released, and every other count and sum is rounded to the nearest rounding target (both 10 by default; see [Disclosure control](#disclosure-control)). `cube --unsuppressed` writes exact counts instead; it is a deliberate opt-out for local development and trusted settings, and a TRE workflow never passes it.
 
 ## Overview
 
@@ -90,17 +90,20 @@ The script:
 ### 2. Run `cohort-reporter`
 
 ```bash
-uv run cohort-reporter cube --unsuppressed     # writes out/<site_id>/cube_demographics.csv, cube_concepts.csv
+uv run cohort-reporter cube                  # obfuscated: writes out/<site_id>/cube_demographics.csv, cube_concepts.csv
+uv run cohort-reporter cube --unsuppressed   # exact counts: local development and trusted settings only
 ```
 
-The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated result is brought into Python. It only reads from the database: the working cohort is built inside the queries and nothing is written back, so a read-only database user is enough (a TRE's per-job user usually is one).
+The summary line ends with the policy applied, e.g. `(counts <= 10 suppressed, rounded to 10)`, or `(UNSUPPRESSED)`.
+
+The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated and already-obfuscated result is brought into Python. It only reads from the database: the working cohort is built inside the queries and nothing is written back, so a read-only database user is enough (a TRE's per-job user usually is one).
 
 |Option|Meaning|
 |---|---|
 |`--env-file PATH`|Settings file. Default: `.env`|
-|`--unsuppressed`|Required: confirms that counts are not suppressed|
+|`--unsuppressed`|Write exact counts and sums, with no suppression or rounding. For local development and trusted settings only|
 
-Every other setting lives in `.env`. A `COHORTREPORTER_*` environment variable overrides the file for one run, e.g. `COHORTREPORTER_COHORT_NAME=test uv run cohort-reporter cube --unsuppressed`.
+Every other setting lives in `.env`. A `COHORTREPORTER_*` environment variable overrides the file for one run, e.g. `COHORTREPORTER_COHORT_NAME=test uv run cohort-reporter cube`.
 
 Set `COHORTREPORTER_DEBUG=1` to see the full Python traceback instead of a one-line message.
 
@@ -110,16 +113,15 @@ Load `cube_demographics.csv` and `cube_concepts.csv` into any BI tool or databas
 
 ## Output: the cube
 
-An excerpt of `cube_demographics.csv` for the hepatitis B cohort. 
+An excerpt of `cube_demographics.csv` for the hepatitis B cohort, as released (obfuscated). 
 
 |cohort_name|sex|age_group|ethnicity|n|sum_age|sum_age_sq|
 |---|---|---|---|---|---|---|
-|hepatitis_b|Female|0-17|Black|87|792|9,030|
-|hepatitis_b|Female|0-17|White|411|3,617|41,675|
-|hepatitis_b|Female|18-49|White|112|2,722|69,888|
-|hepatitis_b|Male|0-17|White|438|3,942|45,546|
-|hepatitis_b|Male|18-49|White|256|6,682|184,855|
-|hepatitis_b|Male|50-64|Asian|2|115|6,617|
+|hepatitis_b|Female|0-17|Black|90|790|9,030|
+|hepatitis_b|Female|0-17|White|410|3,620|41,680|
+|hepatitis_b|Female|18-49|White|110|2,720|69,890|
+|hepatitis_b|Male|0-17|White|440|3,940|45,550|
+|hepatitis_b|Male|18-49|White|260|6,680|184,860|
 |…|||||||
 Each row is one **cell**:
 
@@ -127,9 +129,24 @@ Each row is one **cell**:
 - `n` is the number of people;
 - `sum_age` and `sum_age_sq` are the sums of their ages and squared ages.
 
-For example, the second row says 411 white females aged 0–17 whose ages add up to 3,617 (a mean of 8.8). Adding rows gives any larger group: all White 0–17s are 411 + 438 = 849 people.
+For example, the second row says about 410 white females aged 0–17 whose ages add up to about 3,620 (a mean of 8.8). Adding rows gives any larger group: all White 0–17s are about 410 + 440 = 850 people. A cell of 10 people or fewer (here, 2 Asian males aged 50–64) is not written at all.
 
 The index date is the end of each person's latest observation period, so ages describe people as they are at the end of their record. People with no observation period are left out.
+
+### `cube_concepts.csv`
+
+One row per cell, domain (`condition`, `procedure`, `drug`), window (`Any time before`, `Last year`) and concept, with `n_with_concept`, the number of people in the cell with that concept. Only concepts held by at least 1% of the cohort (`ANALYSIS.concept_min_frequency`) are candidates, and only rows whose count is released are written, so there are no zero rows. The windows overlap ("Last year" is inside "Any time before"), so never add across windows.
+
+There is no `n` column: a cell's size is in `cube_demographics.csv`. For the **prevalence** of a concept in any slice, sum each cube over the same slice and divide:
+
+```sql
+SELECT c.with_concept / d.people AS prevalence
+FROM (SELECT SUM(n_with_concept) AS with_concept FROM cube_concepts
+      WHERE concept_id = 201826 AND "window" = 'Any time before' AND sex = 'Female') c,
+     (SELECT SUM(n) AS people FROM cube_demographics WHERE sex = 'Female') d;
+```
+
+Don't join the two cubes row by row and sum `n` from the joined rows: cells with no released count for the concept have no row in `cube_concepts.csv`, so their people would drop out of the denominator. With suppression, both sums leave out small cells, so prevalence in a slice made of many small cells is approximate.
 
 ### Why it is shaped like this: OLAP
 
@@ -168,12 +185,27 @@ This only works if every measure **adds up** across cells. Counts do; means and 
 
 Two consequences:
 
-- **Only non-empty cells are written.** The cube has at most as many rows as the cohort has people.
-- **Every extra dimension splits the same people into smaller cells.** That raises the disclosure risk, which is why suppression must cover the sums as well as `n` before any release.
+- **Only released cells are written.** The cube has at most as many rows as the cohort has people, and only cells of more than the threshold.
+- **Every extra dimension splits the same people into smaller cells.** That raises the disclosure risk, and more cells fall at or below the threshold and are not released.
+
+## Disclosure control
+
+Every count and sum the cubes release is obfuscated as Bunny obfuscates its availability counts:
+
+- **Suppression.** A row whose exact count (`n`, or `n_with_concept`) is at or below `COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD` (default 10) is not released. The decision is made on the exact count, before rounding.
+- **Rounding.** Every other count, and the sums `sum_age` and `sum_age_sq`, is rounded to the nearest multiple of `COHORTREPORTER_ROUNDING_TARGET` (default 10; 0 means no rounding). Halves go to the even multiple, as Bunny's `rounding()` does with Python's `round()`: 15 → 20, 25 → 20.
+
+With the defaults, 10 is not released, 11 to 14 are released as 10, and 15 as 20.
+
+Both happen inside the SQL that does the aggregating. Suppression is `HAVING count > threshold` on the exact count, so small rows are dropped while the result is built and never leave the database; rounding is `round_to()` (in `cube.py`) in the `SELECT`. Nothing is filtered or rounded afterwards in Python. Concepts whose cohort-wide count is at or below the threshold are also dropped before the per-cell counts are worked out, since no cell could release them.
+
+Means and SDs rebuilt from rounded sums and a rounded `n` are approximate, and the error is largest for small cells: with `n` = 11 released as 10, a cell's mean is about 10% too high.
+
+`--unsuppressed` turns all of this off by using a threshold of 0 and no rounding: exact counts and sums, with the same columns and the same row rules (only rows with a count above 0). The summary line then says `(UNSUPPRESSED)`.
 
 ## Configuration
 
-- **Settings** (`.env.example` → `.env`, git-ignored): where the data is and which cohort to use. Every variable starts with `COHORTREPORTER_`:
+- **Settings** (`.env.example` → `.env`, git-ignored): where the data is, which cohort to use, and the site's disclosure policy. Every variable starts with `COHORTREPORTER_`:
     
     ```bash
     COHORTREPORTER_DB_HOST=localhost              # plus DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
@@ -181,12 +213,16 @@ Two consequences:
     COHORTREPORTER_COHORT_TABLE=public.cohort     # an existing OMOP cohort table, e.g. Bunny's
     COHORTREPORTER_COHORT_UUID=<bunny query uuid> # or COHORTREPORTER_COHORT_ID=<id>; set one
     COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id or uuid>
+    COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD=10  # optional; counts at or below are not released
+    COHORTREPORTER_ROUNDING_TARGET=10             # optional; 0 means no rounding
     ```
     
     Any `DB_*` setting can instead name another environment variable to read its value from, for platforms that inject credentials under their own names, e.g. `COHORTREPORTER_DB_PASSWORD_FROM=postgresPassword` (5S-TES). A pointer takes priority over every other source; the variable it names must be set in the real environment, not in `.env`.
 
     Settings are validated on load (`Settings` in `config.py`): a missing or misspelt variable is reported by name. In the real file keep comments on their own lines, as `docker --env-file` reads trailing comments as part of the value.
-- **Analysis** (`ANALYSIS` in `config.py`): the age bands, fixed in code and identical at every site so results stack. Nothing in `.env` can change them; changing them is a new version of the package.
+
+    The disclosure policy is a setting rather than part of `ANALYSIS` because, as in Bunny, it belongs to each site's data governance. Every site gets Bunny's defaults unless it sets otherwise.
+- **Analysis** (`ANALYSIS` in `config.py`): the age bands and concept rules, fixed in code and identical at every site so results stack. Nothing in `.env` can change them; changing them is a new version of the package.
 - **Site hooks** (`site_hooks.py`): `ethnicity_by_person()` returns each person's ethnicity as the name of their `race_concept_id` in the OMOP vocabulary (`race_source_value` is ignored, so fix any wrong mapping in the ETL); anyone it leaves out, or with concept 0, counts as `Unknown`. A site with another ethnicity source replaces this hook.
 
 ## Development
@@ -199,8 +235,8 @@ uv run ruff check --fix . && uv run ruff format .
 
 Points to watch:
 
-- **Checking a change.** Write to a separate folder, then compare with the previous output: `COHORTREPORTER_OUT_DIR=out/test uv run cohort-reporter cube --unsuppressed`, then compare `out/local/cube_demographics.csv` and `out/test/cube_demographics.csv` by value (e.g. with polars), not as text.
-- **Test data.** `tests/conftest.py` builds a small OMOP database per test; `omop.person(...)`, `omop.cohort(...)` and `omop.observation_period(...)` add rows in one line each.
+- **Checking a change.** Write to a separate folder, then compare with the previous output: `COHORTREPORTER_OUT_DIR=out/test uv run cohort-reporter cube --unsuppressed`, then compare `out/local/cube_demographics.csv` and `out/test/cube_demographics.csv` by value (e.g. with polars), not as text. Exact counts show small differences that rounding would hide.
+- **Test data.** `tests/conftest.py` builds a small OMOP database per test; `omop.person(...)`, `omop.cohort(...)` and `omop.observation_period(...)` add rows in one line each. Tests of the counting logic run unsuppressed; `tests/test_small_counts.py` uses cells either side of the threshold.
 - **Dependency pins.** `duckdb` is held below 2.0 for the tests; `uv.lock` records the exact versions that pass, so commit it.
 
 ## Container
@@ -210,14 +246,14 @@ docker build -t cohort-reporter .
 docker run --rm --network <db network> \
 	--env-file .env \
 	-v $PWD/out:/work/out \
-    cohort-reporter cube --unsuppressed
+    cohort-reporter cube
 ```
 
-Inside the container, `COHORTREPORTER_DB_HOST` must be the database's container name (e.g. `db`), not `localhost`.
+Inside the container, `COHORTREPORTER_DB_HOST` must be the database's container name (e.g. `db`), not `localhost`. The image obfuscates by default; in a TRE deployment the TES task message never passes `--unsuppressed`, so exact counts cannot be produced without changing the workflow definition.
 
 ## Roadmap
 
-- **Disclosure control**: small-cell suppression (and secondary suppression or rounding) before any cube can leave a TRE. Or alternatively the cubes can leave unsuppressed to a trusted central aggregator TRE.
+- **Disclosure control**: secondary suppression. Primary suppression and rounding are in place, but a suppressed cell could in principle be recovered by differencing released totals from other slices or cohorts.
 - **More cubes**: `cube_incidence.csv`, new patients per year and the incidence rate (prototyped in R on a separate branch).
 - **Federation**: sites send base cells, and the central TRE stacks them and rolls them up.
 
@@ -229,7 +265,7 @@ The site image is built to be small and locked:
 - dependencies installed exactly from `uv.lock` (`uv sync --frozen`); nothing is downloaded at run time;
 - runs as root for now: Funnel, the TES backend, mounts `/outputs` as root-owned, so a non-root user can't write the cubes there. Revisit once the TES deployment allows a non-root user;
 - pip and `ensurepip` removed from the run stage (not needed at run time, and their bundled packages carry CVEs);
-- `.dockerignore` keeps `.env` (database password) and `out/` (unsuppressed counts) out of the build context.
+- `.dockerignore` keeps `.env` (database password) and `out/` (cube outputs, which may be unsuppressed) out of the build context.
 
 Scan the image with [Trivy](https://trivy.dev):
 
