@@ -4,7 +4,7 @@
 
 A site-side tool that turns a cohort held in an OMOP CDM cohort table into a small, additive CSV "cube". It was built for HDR UK Cohort Discovery availability queries resolved by Bunny. Any dashboard tool (Power BI, Apache Superset, …) can slice the cube by sex, age band and ethnicity, with no further processing.
 
-> **Counts are obfuscated by default, as Bunny's are.** A count at or below the low-number threshold is not released, and every other count and sum is rounded to the nearest rounding target (both 10 by default; see [Disclosure control](#disclosure-control)). `cube --unsuppressed` writes exact counts instead; it is a deliberate opt-out for local development and trusted settings, and a TRE workflow never passes it.
+> **Counts are obfuscated by default, as Bunny's are.** A count below the low-number threshold is not released, and every other count and sum is rounded to the nearest rounding target (both 10 by default; see [Disclosure control](#disclosure-control)). `cube --unsuppressed` writes exact counts instead; it is a deliberate opt-out for local development and trusted settings, and a TRE workflow never passes it.
 
 ## Overview
 
@@ -94,7 +94,7 @@ uv run cohort-reporter cube                  # obfuscated: writes out/<site_id>/
 uv run cohort-reporter cube --unsuppressed   # exact counts: local development and trusted settings only
 ```
 
-The summary line ends with the policy applied, e.g. `(counts <= 10 suppressed, rounded to 10)`, or `(UNSUPPRESSED)`.
+The summary line ends with the policy applied, e.g. `(counts below 10 suppressed, rounded to 10)`, or `(UNSUPPRESSED)`.
 
 The database does the heavy work. The queries are built with SQLAlchemy and run in Postgres, and only the small, already-aggregated and already-obfuscated result is brought into Python. It only reads from the database: the working cohort is built inside the queries and nothing is written back, so a read-only database user is enough (a TRE's per-job user usually is one).
 
@@ -129,7 +129,7 @@ Each row is one **cell**:
 - `n` is the number of people;
 - `sum_age` and `sum_age_sq` are the sums of their ages and squared ages.
 
-For example, the second row says about 410 white females aged 0–17 whose ages add up to about 3,620 (a mean of 8.8). Adding rows gives any larger group: all White 0–17s are about 410 + 440 = 850 people. A cell of 10 people or fewer (here, 2 Asian males aged 50–64) is not written at all.
+For example, the second row says about 410 white females aged 0–17 whose ages add up to about 3,620 (a mean of 8.8). Adding rows gives any larger group: all White 0–17s are about 410 + 440 = 850 people. A cell of fewer than 10 people (here, 2 Asian males aged 50–64) is not written at all.
 
 The index date is the end of each person's latest observation period, so ages describe people as they are at the end of their record. People with no observation period are left out.
 
@@ -185,19 +185,19 @@ This only works if every measure **adds up** across cells. Counts do; means and 
 
 Two consequences:
 
-- **Only released cells are written.** The cube has at most as many rows as the cohort has people, and only cells of more than the threshold.
-- **Every extra dimension splits the same people into smaller cells.** That raises the disclosure risk, and more cells fall at or below the threshold and are not released.
+- **Only released cells are written.** The cube has at most as many rows as the cohort has people, and only cells of at least the threshold.
+- **Every extra dimension splits the same people into smaller cells.** That raises the disclosure risk, and more cells fall below the threshold and are not released.
 
 ## Disclosure control
 
 Every count and sum the cubes release is obfuscated as Bunny obfuscates its availability counts:
 
-- **Suppression.** A row whose exact count (`n`, or `n_with_concept`) is at or below `COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD` (default 10) is not released. The decision is made on the exact count, before rounding.
-- **Rounding.** Every other count, and the sums `sum_age` and `sum_age_sq`, is rounded to the nearest multiple of `COHORTREPORTER_ROUNDING_TARGET` (default 10; 0 means no rounding). Halves go to the even multiple, as Bunny's `rounding()` does with Python's `round()`: 15 → 20, 25 → 20.
+- **Suppression.** A row whose exact count (`n`, or `n_with_concept`) is below `COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD` (default 10) is not released, as in Bunny. The decision is made on the exact count, before rounding.
+- **Rounding.** Every other count, and the sums `sum_age` and `sum_age_sq`, is rounded to the nearest multiple of `COHORTREPORTER_ROUNDING_TARGET` (default 10; 0 means no rounding). This uses the database's own `round()`, as Bunny's solvers do. On Postgres, halves go away from zero: 15 → 20, 25 → 30.
 
-With the defaults, 10 is not released, 11 to 14 are released as 10, and 15 as 20.
+With the defaults, 9 is not released, 10 to 14 are released as 10, and 15 as 20.
 
-Both happen inside the SQL that does the aggregating. Suppression is `HAVING count > threshold` on the exact count, so small rows are dropped while the result is built and never leave the database; rounding is `round_to()` (in `cube.py`) in the `SELECT`. Nothing is filtered or rounded afterwards in Python. Concepts whose cohort-wide count is at or below the threshold are also dropped before the per-cell counts are worked out, since no cell could release them.
+Both happen inside the SQL that does the aggregating. Suppression is `HAVING count >= threshold` on the exact count, so small rows are dropped while the result is built and never leave the database; rounding is `round_to()` (in `cube.py`) in the `SELECT`. Nothing is filtered or rounded afterwards in Python. Concepts whose cohort-wide count is below the threshold are also dropped before the per-cell counts are worked out, since no cell could release them.
 
 Means and SDs rebuilt from rounded sums and a rounded `n` are approximate, and the error is largest for small cells: with `n` = 11 released as 10, a cell's mean is about 10% too high.
 
@@ -213,7 +213,7 @@ Means and SDs rebuilt from rounded sums and a rounded `n` are approximate, and t
     COHORTREPORTER_COHORT_TABLE=public.cohort     # an existing OMOP cohort table, e.g. Bunny's
     COHORTREPORTER_COHORT_UUID=<bunny query uuid> # or COHORTREPORTER_COHORT_ID=<id>; set one
     COHORTREPORTER_COHORT_NAME=hepatitis_b        # optional; default cohort_<id or uuid>
-    COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD=10  # optional; counts at or below are not released
+    COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD=10  # optional; counts below are not released
     COHORTREPORTER_ROUNDING_TARGET=10             # optional; 0 means no rounding
     ```
     
