@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
-# Site image: runs `cohort-reporter cube` against the site's OMOP database.
+# Site image: runs `cohort-reporter cube` against the site's OMOP database. Counts are
+# suppressed and rounded by default, as in Bunny. Don't pass --unsuppressed in a TRE
+# workflow: it writes exact counts, for local development and trusted settings only.
 #   docker build -t cohort-reporter .
 #   docker run --rm --network <db network> --env-file .env -v $PWD/out:/work/out \
-#     cohort-reporter cube --unsuppressed
+#     cohort-reporter cube
 
 # Pin to the uv version you develop with (`uv --version`)
 ARG UV_VERSION=latest

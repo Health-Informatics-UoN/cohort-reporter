@@ -1,8 +1,15 @@
+"""cube_demographics.csv's counting logic, with exact counts (--unsuppressed).
+
+Suppression and rounding are tested in test_small_counts.py.
+"""
+
 import polars as pl
 import pytest
 
 from cohort_reporter.cohort_source import prepare_cohort_table
 from cohort_reporter.cube_demographics import DEMOGRAPHICS_COLUMNS, build_cube_demographics
+
+EXACT = {"threshold": 0, "rounding_target": 0}  # as cube --unsuppressed
 
 MALE, FEMALE = 8507, 8532
 WHITE, ASIAN = 8527, 8515
@@ -28,7 +35,7 @@ def people(omop):
 
 def build(engine, settings, tmp_path) -> pl.DataFrame:
     return build_cube_demographics(
-        engine, settings, prepare_cohort_table(engine, settings), tmp_path
+        engine, settings, prepare_cohort_table(engine, settings), tmp_path, **EXACT
     )
 
 

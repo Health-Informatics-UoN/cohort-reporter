@@ -3,12 +3,18 @@
 A cell is one sex x age band x ethnicity combination. people_query gives one row per cohort
 member with their cell and index date; cells_query gives each cell's n, sum_age and sum_age_sq.
 Both are lazy queries: nothing runs until a cube executes them.
+
+Small counts are dealt with inside these queries, not afterwards in Python: a row whose exact
+count is at or below the threshold is dropped by HAVING, and released values are rounded with
+round_to() in the SELECT. With threshold 0 and rounding target 0 (cube --unsuppressed) the
+counts are exact.
 """
 
 from __future__ import annotations
 
 from sqlalchemy import (
     CTE,
+    BigInteger,
     Integer,
     Select,
     Subquery,
@@ -90,13 +96,31 @@ def people_query(working_cohort_table: CTE, settings: Settings) -> Subquery:
     return select(*with_age.c, age_group.label("age_group")).subquery("people")
 
 
-def cells_query(people: Subquery) -> Select:
-    """n, sum_age and sum_age_sq per sex x age band x ethnicity cell."""
+def round_to(value, target: int):
+    """value rounded to the nearest multiple of target with the database's own round(), as all of
+    Bunny's solvers do: round(value / target, 0) * target. On Postgres, halves go away from zero
+    (15 -> 20, 25 -> 30). A target of 0 leaves the value as it is.
+
+    SQLAlchemy 2 writes / as true division (value / CAST(target AS NUMERIC) on Postgres), so
+    integer division never truncates first. The result is cast back to a whole number.
+    """
+    if target <= 0:
+        return value
+    return cast(func.round(value / target, 0) * target, BigInteger)
+
+
+def cells_query(people: Subquery, *, threshold: int, rounding_target: int) -> Select:
+    """n, sum_age and sum_age_sq per sex x age band x ethnicity cell, for cells of more than
+    threshold people, rounded to rounding_target."""
     dims = [people.c[d] for d in CUBE_DIMS]
-    return select(
-        *dims,
-        func.count(people.c.subject_id.distinct()).label("n"),
-        func.sum(people.c.age).label("sum_age"),
-        func.sum(people.c.age * people.c.age).label("sum_age_sq"),
-    ).group_by(*dims)
-    
+    n = func.count(people.c.subject_id.distinct())
+    return (
+        select(
+            *dims,
+            round_to(n, rounding_target).label("n"),
+            round_to(func.sum(people.c.age), rounding_target).label("sum_age"),
+            round_to(func.sum(people.c.age * people.c.age), rounding_target).label("sum_age_sq"),
+        )
+        .group_by(*dims)
+        .having(n >= threshold)  # the exact count, not the rounded one
+    )

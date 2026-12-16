@@ -75,6 +75,25 @@ def test_cohort_name_defaults_to_id(env, monkeypatch):
     assert load_settings(env_file=None).name == "hepatitis_b"
 
 
+def test_disclosure_policy_defaults_to_bunnys(env):
+    s = load_settings(env_file=None)
+    assert (s.low_number_suppression_threshold, s.rounding_target) == (10, 10)
+
+
+def test_disclosure_policy_is_set_per_site(env, monkeypatch):
+    monkeypatch.setenv("COHORTREPORTER_LOW_NUMBER_SUPPRESSION_THRESHOLD", "20")
+    monkeypatch.setenv("COHORTREPORTER_ROUNDING_TARGET", "5")
+    s = load_settings(env_file=None)
+    assert (s.low_number_suppression_threshold, s.rounding_target) == (20, 5)
+
+
+@pytest.mark.parametrize("field", ["LOW_NUMBER_SUPPRESSION_THRESHOLD", "ROUNDING_TARGET"])
+def test_negative_disclosure_settings_are_rejected(env, monkeypatch, field):
+    monkeypatch.setenv(f"COHORTREPORTER_{field}", "-1")
+    with pytest.raises(ValidationError):
+        load_settings(env_file=None)
+
+
 def test_dotenv_file_is_read(tmp_path):
     dotenv = tmp_path / ".env"
     dotenv.write_text("\n".join(f"{k}={v}" for k, v in REQUIRED.items()))
@@ -159,4 +178,3 @@ def test_from_in_dotenv(tmp_path, monkeypatch):
     settings = {**REQUIRED, "COHORTREPORTER_DB_USER_FROM": "TRE_USER"}
     dotenv.write_text("\n".join(f"{k}={v}" for k, v in settings.items()))
     assert load_settings(env_file=str(dotenv)).db_user == "ephemeral"
-    
